@@ -96,7 +96,6 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
     val summary by vm.dailySummary.collectAsState()
-    val goals by vm.dailyGoals.collectAsState()
     val diary by vm.selectedDayDiary.collectAsState()
     val products by vm.products.collectAsState()
     val searchQuery by vm.searchQuery.collectAsState()
@@ -181,56 +180,27 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp))
                     }
 
-                    // 2. Калории с суточной нормой и прогресс-баром
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            Text(
-                                text = String.format(Locale.US, "%.0f", summary.totalKcal),
-                                fontSize = 28.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Text(
-                                text = String.format(Locale.US, " / %.0f ккал", goals.kcal),
-                                fontSize = 14.sp,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
-                                modifier = Modifier.padding(bottom = 4.dp)
-                            )
-                        }
-                        val pct = if (goals.kcal > 0) (summary.totalKcal / goals.kcal * 100).toInt() else 0
-                        Text(
-                            text = "$pct%",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-
-                    LinearProgressIndicator(
-                        progress = if (goals.kcal > 0) (summary.totalKcal / goals.kcal).coerceIn(0f, 1f) else 0f,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(5.dp)
-                            .clip(RoundedCornerShape(3.dp))
+                    // 2. Чистая сумма калорий за день (без нормы)
+                    Text(
+                        text = String.format(Locale.US, "%.0f ккал", summary.totalKcal),
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
 
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
 
-                    // 3. БЖУ с суточными нормами
+                    // 3. Чистая сумма БЖУ за день (без нормы)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        MacroGoalBadge("Белки", summary.totalProtein, goals.protein, Color(0xFF1976D2))
-                        MacroGoalBadge("Жиры", summary.totalFat, goals.fat, Color(0xFFF57C00))
-                        MacroGoalBadge("Углеводы", summary.totalCarbs, goals.carbs, Color(0xFF388E3C))
+                        MacroSumBadge("Белки", summary.totalProtein, Color(0xFF1976D2))
+                        MacroSumBadge("Жиры", summary.totalFat, Color(0xFFF57C00))
+                        MacroSumBadge("Углеводы", summary.totalCarbs, Color(0xFF388E3C))
                     }
 
-                    // 4. Сводка по витаминам/минералам за день — ВЫВОДИТСЯ ТОЛЬКО ЕСЛИ ОНИ ЕСТЬ В СЪЕДЕННЫХ ПРОДУКТАХ
+                    // 4. Сводка по витаминам/минералам за день с суточной нормой (только если есть в съеденных продуктах)
                     if (summary.nutrients.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(6.dp))
                         Row(
@@ -240,14 +210,21 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             summary.nutrients.forEach { n ->
+                                val normText = if (n.dailyNorm != null && n.dailyNorm > 0f) {
+                                    String.format(Locale.US, "%s: %.1f / %.0f %s", n.name, n.totalAmount, n.dailyNorm, n.unit)
+                                } else {
+                                    String.format(Locale.US, "%s: %.1f %s", n.name, n.totalAmount, n.unit)
+                                }
+                                val reached = n.dailyNorm != null && n.dailyNorm > 0f && n.totalAmount >= n.dailyNorm
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f)
+                                    color = if (reached) Color(0xFFC8E6C9) else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
                                 ) {
                                     Text(
-                                        text = String.format(Locale.US, "%s: %.1f %s", n.name, n.totalAmount, n.unit),
+                                        text = normText,
                                         fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (reached) Color(0xFF1B5E20) else MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                     )
                                 }
@@ -471,23 +448,15 @@ fun formatFriendlyDate(millis: Long): String {
 }
 
 @Composable
-fun MacroGoalBadge(label: String, current: Float, goal: Float, color: Color) {
+fun MacroSumBadge(label: String, value: Float, color: Color) {
     Column(horizontalAlignment = Alignment.Start) {
         Text(text = label, fontSize = 11.sp, color = Color.DarkGray)
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(
-                text = String.format(Locale.US, "%.1f", current),
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                color = color
-            )
-            Text(
-                text = String.format(Locale.US, "/%.0fг", goal),
-                fontSize = 11.sp,
-                color = Color.DarkGray,
-                modifier = Modifier.padding(bottom = 1.dp)
-            )
-        }
+        Text(
+            text = String.format(Locale.US, "%.1f г", value),
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            color = color
+        )
     }
 }
 
@@ -1080,18 +1049,15 @@ fun ProductEditorDialog(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsDialog(
     vm: FoodViewModel,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val goals by vm.dailyGoals.collectAsState()
-
-    var kcalGoal by remember { mutableStateOf(goals.kcal.toInt().toString()) }
-    var protGoal by remember { mutableStateOf(goals.protein.toInt().toString()) }
-    var fatGoal by remember { mutableStateOf(goals.fat.toInt().toString()) }
-    var carbsGoal by remember { mutableStateOf(goals.carbs.toInt().toString()) }
+    val savedNorms by vm.nutrientNorms.collectAsState()
+    val editableNorms = remember { mutableStateListOf<NutrientNorm>().apply { addAll(savedNorms) } }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         uri?.let {
@@ -1109,44 +1075,92 @@ fun SettingsDialog(
         }
     }
 
-    AlertDialog(
+    BasicAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Суточная норма и база", fontSize = 18.sp) },
-        text = {
-            Column {
-                Text("Суточная норма КБЖУ:", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(
-                        value = kcalGoal, onValueChange = { kcalGoal = it },
-                        label = { Text("Ккал", fontSize = 11.sp) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true, modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = protGoal, onValueChange = { protGoal = it },
-                        label = { Text("Белки", fontSize = 11.sp) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true, modifier = Modifier.weight(1f)
-                    )
-                }
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(
-                        value = fatGoal, onValueChange = { fatGoal = it },
-                        label = { Text("Жиры", fontSize = 11.sp) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true, modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = carbsGoal, onValueChange = { carbsGoal = it },
-                        label = { Text("Углеводы", fontSize = 11.sp) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true, modifier = Modifier.weight(1f)
-                    )
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth(0.96f)
+            .padding(vertical = 12.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Суточные нормы нутриентов", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    TextButton(
+                        onClick = { editableNorms.add(NutrientNorm("", 0f, "мг")) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Добавить", fontSize = 12.sp)
+                    }
                 }
 
-                Spacer(Modifier.height(14.dp))
+                Text(
+                    "Нормы используются в сводке шапки, если витамин или минерал есть в съеденных продуктах:",
+                    fontSize = 12.sp,
+                    color = Color.Gray
+                )
+                Spacer(Modifier.height(6.dp))
+
+                editableNorms.forEachIndexed { index, item ->
+                    var valStr by remember(index, item.name) {
+                        mutableStateOf(if (item.dailyNorm > 0f) item.dailyNorm.toString() else "")
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = item.name,
+                            onValueChange = { editableNorms[index] = item.copy(name = it) },
+                            placeholder = { Text("Нутриент", fontSize = 12.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1.4f)
+                        )
+                        OutlinedTextField(
+                            value = valStr,
+                            onValueChange = {
+                                valStr = it
+                                val v = it.replace(",", ".").toFloatOrNull() ?: 0f
+                                editableNorms[index] = item.copy(dailyNorm = v)
+                            },
+                            placeholder = { Text("Норма", fontSize = 12.sp) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(0.8f)
+                        )
+                        OutlinedTextField(
+                            value = item.unit,
+                            onValueChange = { editableNorms[index] = item.copy(unit = it) },
+                            placeholder = { Text("ед.", fontSize = 12.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(0.6f)
+                        )
+                        IconButton(
+                            onClick = { editableNorms.removeAt(index) },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Удалить", modifier = Modifier.size(16.dp), tint = Color.Gray)
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
                 Text("Синхронизация базы (Google Таблицы):", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1157,23 +1171,19 @@ fun SettingsDialog(
                         Text("Импорт CSV", fontSize = 12.sp)
                     }
                 }
+
+                Spacer(Modifier.height(10.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onDismiss) { Text("Отмена") }
+                    Spacer(Modifier.width(8.dp))
+                    Button(onClick = {
+                        vm.saveNutrientNorms(editableNorms)
+                        onDismiss()
+                    }) { Text("Сохранить") }
+                }
             }
-        },
-        confirmButton = {
-            Button(onClick = {
-                vm.saveDailyGoals(
-                    DailyGoals(
-                        kcal = kcalGoal.toFloatOrNull() ?: 2200f,
-                        protein = protGoal.toFloatOrNull() ?: 150f,
-                        fat = fatGoal.toFloatOrNull() ?: 70f,
-                        carbs = carbsGoal.toFloatOrNull() ?: 220f
-                    )
-                )
-                onDismiss()
-            }) { Text("Сохранить") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
-    )
+        }
+    }
 }
 
 fun uriToBitmap(context: Context, uri: Uri): Bitmap? {

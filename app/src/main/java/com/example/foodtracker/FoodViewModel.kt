@@ -9,20 +9,22 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.util.Calendar
 
-data class DailyGoals(
-    val kcal: Float = 2200f,
-    val protein: Float = 150f,
-    val fat: Float = 70f,
-    val carbs: Float = 220f
+data class NutrientNorm(
+    val name: String,
+    val dailyNorm: Float,
+    val unit: String
 )
 
 data class DailyNutrientTotal(
     val name: String,
     val totalAmount: Float,
+    val dailyNorm: Float?,
     val unit: String
 )
 
@@ -39,24 +41,52 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
     val parser = ProductParser(application)
     private val prefs = application.getSharedPreferences("food_tracker_prefs", Context.MODE_PRIVATE)
 
-    private val _dailyGoals = MutableStateFlow(
-        DailyGoals(
-            kcal = prefs.getFloat("goal_kcal", 2200f),
-            protein = prefs.getFloat("goal_p", 150f),
-            fat = prefs.getFloat("goal_f", 70f),
-            carbs = prefs.getFloat("goal_c", 220f)
-        )
+    private val defaultNorms = listOf(
+        NutrientNorm("Соль", 5.0f, "г"),
+        NutrientNorm("Натрий", 2000f, "мг"),
+        NutrientNorm("Кальций", 1000f, "мг"),
+        NutrientNorm("Железо", 14f, "мг"),
+        NutrientNorm("Магний", 400f, "мг"),
+        NutrientNorm("Калий", 3500f, "мг"),
+        NutrientNorm("Фосфор", 800f, "мг"),
+        NutrientNorm("Витамин C", 90f, "мг"),
+        NutrientNorm("Витамин D", 15f, "мкг"),
+        NutrientNorm("Витамин B1", 1.5f, "мг"),
+        NutrientNorm("Витамин B2", 1.8f, "мг"),
+        NutrientNorm("Витамин B6", 2.0f, "мг"),
+        NutrientNorm("Витамин B12", 3.0f, "мкг"),
+        NutrientNorm("Витамин A", 900f, "мкг"),
+        NutrientNorm("Витамин E", 15f, "мг")
     )
-    val dailyGoals: StateFlow<DailyGoals> = _dailyGoals.asStateFlow()
 
-    fun saveDailyGoals(goals: DailyGoals) {
-        prefs.edit()
-            .putFloat("goal_kcal", goals.kcal)
-            .putFloat("goal_p", goals.protein)
-            .putFloat("goal_f", goals.fat)
-            .putFloat("goal_c", goals.carbs)
-            .apply()
-        _dailyGoals.value = goals
+    private val _nutrientNorms = MutableStateFlow(loadNutrientNorms())
+    val nutrientNorms: StateFlow<List<NutrientNorm>> = _nutrientNorms.asStateFlow()
+
+    private fun loadNutrientNorms(): List<NutrientNorm> {
+        val raw = prefs.getString("nutrient_norms_json", null) ?: return defaultNorms
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                NutrientNorm(o.getString("name"), o.getDouble("norm").toFloat(), o.optString("unit", "мг"))
+            }
+        } catch (_: Exception) {
+            defaultNorms
+        }
+    }
+
+    fun saveNutrientNorms(list: List<NutrientNorm>) {
+        val valid = list.filter { it.name.isNotBlank() && it.dailyNorm > 0f }
+        val arr = JSONArray()
+        valid.forEach { n ->
+            arr.put(JSONObject().apply {
+                put("name", n.name.trim())
+                put("norm", n.dailyNorm.toDouble())
+                put("unit", n.unit.trim().ifBlank { "мг" })
+            })
+        }
+        prefs.edit().putString("nutrient_norms_json", arr.toString()).apply()
+        _nutrientNorms.value = valid
     }
 
     private val _selectedDateMillis = MutableStateFlow(System.currentTimeMillis())
@@ -112,7 +142,7 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val dailySummary: StateFlow<DailySummary> = selectedDayDiary.map { list ->
+    val dailySummary: StateFlow<DailySummary> = combine(selectedDayDiary, _nutrientNorms) { list, norms ->
         var kcal = 0f; var p = 0f; var f = 0f; var c = 0f
         val nutrientMap = linkedMapOf<Pair<String, String>, Float>()
 
@@ -128,7 +158,11 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
                 nutrientMap[key] = (nutrientMap[key] ?: 0f) + (n.amountPer100 * r)
             }
         }
-        val totals = nutrientMap.map { (k, v) -> DailyNutrientTotal(k.first, v, k.second) }
+
+        val totals = nutrientMap.map { (k, totalVal) ->
+            val matchedNorm = norms.firstOrNull { it.name.equals(k.first, ignoreCase = true) }?.dailyNorm
+            DailyNutrientTotal(k.first, totalVal, matchedNorm, k.second)
+        }
         DailySummary(kcal, p, f, c, totals)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DailySummary())
 
