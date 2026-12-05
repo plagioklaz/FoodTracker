@@ -19,6 +19,7 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -38,8 +39,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -73,10 +76,7 @@ class MainActivity : ComponentActivity() {
         if (intent?.action == Intent.ACTION_SEND) {
             val type = intent.type ?: return
             if (type == "text/plain") {
-                val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
-                if (!sharedText.isNullOrBlank()) {
-                    vm.handleSharedText(sharedText)
-                }
+                intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }?.let { vm.handleSharedText(it) }
             } else if (type.startsWith("image/")) {
                 @Suppress("DEPRECATION")
                 val imageUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -85,10 +85,7 @@ class MainActivity : ComponentActivity() {
                     intent.getParcelableExtra(Intent.EXTRA_STREAM)
                 }
                 if (imageUri != null) {
-                    val bmp = uriToBitmap(this, imageUri)
-                    if (bmp != null) {
-                        vm.handleSharedImage(bmp)
-                    }
+                    uriToBitmap(this, imageUri)?.let { vm.handleSharedImage(it) }
                 }
             }
         }
@@ -99,6 +96,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
     val summary by vm.dailySummary.collectAsState()
+    val goals by vm.dailyGoals.collectAsState()
     val diary by vm.selectedDayDiary.collectAsState()
     val products by vm.products.collectAsState()
     val searchQuery by vm.searchQuery.collectAsState()
@@ -124,21 +122,20 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
         }
     }
 
-    val formattedDateLabel = remember(selectedDateMillis) {
-        formatFriendlyDate(selectedDateMillis)
-    }
+    val formattedDateLabel = remember(selectedDateMillis) { formatFriendlyDate(selectedDateMillis) }
 
     Scaffold(
         topBar = {
             Surface(
                 color = MaterialTheme.colorScheme.primaryContainer,
-                shadowElevation = 4.dp
+                shadowElevation = 3.dp
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
+                    // 1. Верхняя строка: Лого + Навигатор даты + Настройки
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -146,7 +143,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                     ) {
                         Text(
                             text = "FoodTracker",
-                            style = MaterialTheme.typography.titleMedium,
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
@@ -154,74 +151,108 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(20.dp))
+                                .clip(RoundedCornerShape(16.dp))
                                 .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.65f))
-                                .padding(horizontal = 4.dp)
                         ) {
-                            IconButton(
-                                onClick = { vm.shiftDateByDays(-1) },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(Icons.Default.ChevronLeft, contentDescription = "Предыдущий день")
+                            IconButton(onClick = { vm.shiftDateByDays(-1) }, modifier = Modifier.size(30.dp)) {
+                                Icon(Icons.Default.ChevronLeft, contentDescription = "Назад", modifier = Modifier.size(18.dp))
                             }
-
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .clickable { showDatePicker = true }
-                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
                             ) {
-                                Icon(
-                                    Icons.Default.CalendarToday,
-                                    contentDescription = "Выбрать дату",
-                                    modifier = Modifier.size(15.dp),
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = formattedDateLabel,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
+                                Icon(Icons.Default.CalendarToday, contentDescription = null, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.width(4.dp))
+                                Text(formattedDateLabel, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             }
-
-                            IconButton(
-                                onClick = { vm.shiftDateByDays(1) },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(Icons.Default.ChevronRight, contentDescription = "Следующий день")
+                            IconButton(onClick = { vm.shiftDateByDays(1) }, modifier = Modifier.size(30.dp)) {
+                                Icon(Icons.Default.ChevronRight, contentDescription = "Вперёд", modifier = Modifier.size(18.dp))
                             }
                         }
 
-                        IconButton(
-                            onClick = { showSettingsDialog = true },
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(Icons.Default.Settings, contentDescription = "Настройки")
+                        IconButton(onClick = { showSettingsDialog = true }, modifier = Modifier.size(32.dp)) {
+                            Icon(Icons.Default.Settings, contentDescription = "Настройки", modifier = Modifier.size(20.dp))
                         }
                     }
 
                     if (isParsingIncoming) {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp))
                     }
 
-                    Spacer(modifier = Modifier.height(4.dp))
+                    // 2. Калории с суточной нормой и прогресс-баром
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(
+                                text = String.format(Locale.US, "%.0f", summary.totalKcal),
+                                fontSize = 28.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = String.format(Locale.US, " / %.0f ккал", goals.kcal),
+                                fontSize = 14.sp,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
+                                modifier = Modifier.padding(bottom = 4.dp)
+                            )
+                        }
+                        val pct = if (goals.kcal > 0) (summary.totalKcal / goals.kcal * 100).toInt() else 0
+                        Text(
+                            text = "$pct%",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
 
-                    Text(
-                        text = String.format(Locale.US, "%.0f ккал", summary.totalKcal),
-                        fontSize = 32.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    LinearProgressIndicator(
+                        progress = if (goals.kcal > 0) (summary.totalKcal / goals.kcal).coerceIn(0f, 1f) else 0f,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(3.dp))
                     )
+
                     Spacer(modifier = Modifier.height(6.dp))
+
+                    // 3. БЖУ с суточными нормами
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        MacroBadge("Белки", summary.totalProtein, Color(0xFF1976D2))
-                        MacroBadge("Жиры", summary.totalFat, Color(0xFFF57C00))
-                        MacroBadge("Углеводы", summary.totalCarbs, Color(0xFF388E3C))
+                        MacroGoalBadge("Белки", summary.totalProtein, goals.protein, Color(0xFF1976D2))
+                        MacroGoalBadge("Жиры", summary.totalFat, goals.fat, Color(0xFFF57C00))
+                        MacroGoalBadge("Углеводы", summary.totalCarbs, goals.carbs, Color(0xFF388E3C))
+                    }
+
+                    // 4. Сводка по витаминам/минералам за день — ВЫВОДИТСЯ ТОЛЬКО ЕСЛИ ОНИ ЕСТЬ В СЪЕДЕННЫХ ПРОДУКТАХ
+                    if (summary.nutrients.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            summary.nutrients.forEach { n ->
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f)
+                                ) {
+                                    Text(
+                                        text = String.format(Locale.US, "%s: %.1f %s", n.name, n.totalAmount, n.unit),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -240,30 +271,38 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                 .padding(padding)
                 .fillMaxSize()
         ) {
+            // Однострочная компактная поисковая строка
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { vm.updateSearchQuery(it) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(12.dp),
-                placeholder = { Text("Быстрый поиск по базе продуктов...") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                placeholder = {
+                    Text(
+                        "Поиск по базе продуктов...",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontSize = 14.sp
+                    )
+                },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(20.dp)) },
                 trailingIcon = {
                     if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { vm.updateSearchQuery("") }) {
-                            Icon(Icons.Default.Clear, contentDescription = "Очистить")
+                        IconButton(onClick = { vm.updateSearchQuery("") }, modifier = Modifier.size(32.dp)) {
+                            Icon(Icons.Default.Clear, contentDescription = "Очистить", modifier = Modifier.size(18.dp))
                         }
                     }
                 },
                 singleLine = true,
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(10.dp)
             )
 
             if (searchQuery.isNotEmpty()) {
                 Text(
-                    "Результаты из базы (нажмите, чтобы добавить в «$formattedDateLabel»):",
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.labelMedium,
+                    "Результаты из базы:",
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+                    fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.primary
                 )
                 LazyColumn(modifier = Modifier.weight(1f)) {
@@ -271,10 +310,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                         ProductRowItem(
                             product = prod,
                             onSelectToEat = { addingToDiaryProduct = prod },
-                            onEditClick = {
-                                prefilledData = null
-                                editingProduct = prod
-                            }
+                            onEditClick = { prefilledData = null; editingProduct = prod }
                         )
                     }
                 }
@@ -282,41 +318,36 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                        .padding(horizontal = 14.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        "Рацион за $formattedDateLabel:",
-                        style = MaterialTheme.typography.titleSmall
-                    )
+                    Text("Рацион за $formattedDateLabel:", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     if (!isToday(selectedDateMillis)) {
                         TextButton(
                             onClick = { vm.selectDate(System.currentTimeMillis()) },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                            modifier = Modifier.height(28.dp)
                         ) {
-                            Text("Вернуться в сегодня", fontSize = 12.sp)
+                            Text("В сегодня", fontSize = 12.sp)
                         }
                     }
                 }
 
                 if (diary.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("За этот день записей нет. Нажмите + или отправьте товар из Магнита", color = Color.Gray)
+                        Text("Записей нет. Нажмите + или отправьте товар из Магнита", fontSize = 13.sp, color = Color.Gray)
                     }
                 } else {
                     LazyColumn(
                         modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(bottom = 80.dp)
+                        contentPadding = PaddingValues(bottom = 76.dp)
                     ) {
                         items(diary) { item ->
                             DiaryRowItem(
                                 item = item,
                                 onDelete = { vm.removeDiaryEntry(item.entry) },
-                                onEditProduct = {
-                                    prefilledData = null
-                                    editingProduct = item.product
-                                }
+                                onEditProduct = { prefilledData = null; editingProduct = item.product }
                             )
                         }
                     }
@@ -333,18 +364,12 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                 TextButton(onClick = {
                     datePickerState.selectedDateMillis?.let { vm.selectDate(it) }
                     showDatePicker = false
-                }) {
-                    Text("Выбрать")
-                }
+                }) { Text("Выбрать") }
             },
             dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) {
-                    Text("Отмена")
-                }
+                TextButton(onClick = { showDatePicker = false }) { Text("Отмена") }
             }
-        ) {
-            DatePicker(state = datePickerState)
-        }
+        ) { DatePicker(state = datePickerState) }
     }
 
     if (showDatabaseSheet) {
@@ -352,29 +377,21 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
             onDismissRequest = { showDatabaseSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ) {
-            Column(modifier = Modifier.fillMaxHeight(0.9f)) {
+            Column(modifier = Modifier.fillMaxHeight(0.92f)) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("База продуктов", style = MaterialTheme.typography.titleLarge)
+                    Text("База продуктов", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalIconButton(onClick = {
-                            prefilledData = null
-                            startCameraImmediately = true
-                            isCreatingNewProduct = true
-                        }) {
-                            Icon(Icons.Default.QrCodeScanner, contentDescription = "Сканировать штрихкод")
-                        }
+                            prefilledData = null; startCameraImmediately = true; isCreatingNewProduct = true
+                        }) { Icon(Icons.Default.QrCodeScanner, contentDescription = "Сканировать штрихкод") }
                         Button(onClick = {
-                            prefilledData = null
-                            startCameraImmediately = false
-                            isCreatingNewProduct = true
+                            prefilledData = null; startCameraImmediately = false; isCreatingNewProduct = true
                         }) {
-                            Icon(Icons.Default.Add, contentDescription = null)
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Новый")
                         }
@@ -384,25 +401,18 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { vm.updateSearchQuery(it) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    placeholder = { Text("Поиск в базе...") },
-                    singleLine = true
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    placeholder = { Text("Поиск в базе...", maxLines = 1, fontSize = 14.sp) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(10.dp)
                 )
 
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
                     items(products) { prod ->
                         ProductRowItem(
                             product = prod,
-                            onSelectToEat = {
-                                addingToDiaryProduct = prod
-                                showDatabaseSheet = false
-                            },
-                            onEditClick = {
-                                prefilledData = null
-                                editingProduct = prod
-                            }
+                            onSelectToEat = { addingToDiaryProduct = prod; showDatabaseSheet = false },
+                            onEditClick = { prefilledData = null; editingProduct = prod }
                         )
                     }
                 }
@@ -430,97 +440,78 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
             parser = vm.parser,
             autoLaunchCamera = startCameraImmediately,
             onDismiss = {
-                isCreatingNewProduct = false
-                editingProduct = null
-                prefilledData = null
-                startCameraImmediately = false
+                isCreatingNewProduct = false; editingProduct = null; prefilledData = null; startCameraImmediately = false
             },
             onSave = { savedProd ->
                 vm.saveProduct(savedProd)
-                isCreatingNewProduct = false
-                editingProduct = null
-                prefilledData = null
-                startCameraImmediately = false
+                isCreatingNewProduct = false; editingProduct = null; prefilledData = null; startCameraImmediately = false
             },
-            onDelete = editingProduct?.let { prod ->
-                {
-                    vm.deleteProduct(prod)
-                    editingProduct = null
-                }
-            }
+            onDelete = editingProduct?.let { prod -> { vm.deleteProduct(prod); editingProduct = null } }
         )
     }
 
     if (showSettingsDialog) {
-        SettingsDialog(
-            vm = vm,
-            onDismiss = { showSettingsDialog = false }
-        )
+        SettingsDialog(vm = vm, onDismiss = { showSettingsDialog = false })
     }
 }
 
 fun isToday(millis: Long): Boolean {
     val c1 = Calendar.getInstance()
     val c2 = Calendar.getInstance().apply { timeInMillis = millis }
-    return c1.get(Calendar.YEAR) == c2.get(Calendar.YEAR) &&
-            c1.get(Calendar.DAY_OF_YEAR) == c2.get(Calendar.DAY_OF_YEAR)
+    return c1.get(Calendar.YEAR) == c2.get(Calendar.YEAR) && c1.get(Calendar.DAY_OF_YEAR) == c2.get(Calendar.DAY_OF_YEAR)
 }
 
 fun formatFriendlyDate(millis: Long): String {
     val now = Calendar.getInstance()
     val target = Calendar.getInstance().apply { timeInMillis = millis }
-
-    if (now.get(Calendar.YEAR) == target.get(Calendar.YEAR) &&
-        now.get(Calendar.DAY_OF_YEAR) == target.get(Calendar.DAY_OF_YEAR)
-    ) {
-        return "Сегодня"
-    }
-
+    if (now.get(Calendar.YEAR) == target.get(Calendar.YEAR) && now.get(Calendar.DAY_OF_YEAR) == target.get(Calendar.DAY_OF_YEAR)) return "Сегодня"
     now.add(Calendar.DAY_OF_YEAR, -1)
-    if (now.get(Calendar.YEAR) == target.get(Calendar.YEAR) &&
-        now.get(Calendar.DAY_OF_YEAR) == target.get(Calendar.DAY_OF_YEAR)
-    ) {
-        return "Вчера"
-    }
-
-    val sdf = SimpleDateFormat("d MMM yyyy", Locale("ru"))
-    return sdf.format(Date(millis))
+    if (now.get(Calendar.YEAR) == target.get(Calendar.YEAR) && now.get(Calendar.DAY_OF_YEAR) == target.get(Calendar.DAY_OF_YEAR)) return "Вчера"
+    return SimpleDateFormat("d MMM yyyy", Locale("ru")).format(Date(millis))
 }
 
 @Composable
-fun ProductThumbnail(photoPath: String?, contentDescription: String?) {
-    if (photoPath != null && File(photoPath).exists()) {
-        AsyncImage(
-            model = File(photoPath),
-            contentDescription = contentDescription,
-            modifier = Modifier
-                .size(54.dp)
-                .clip(RoundedCornerShape(8.dp)),
-            contentScale = ContentScale.Crop
-        )
-    } else {
-        Box(
-            modifier = Modifier
-                .size(54.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFFE0E0E0)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(Icons.Default.Fastfood, contentDescription = null, tint = Color.White)
+fun MacroGoalBadge(label: String, current: Float, goal: Float, color: Color) {
+    Column(horizontalAlignment = Alignment.Start) {
+        Text(text = label, fontSize = 11.sp, color = Color.DarkGray)
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                text = String.format(Locale.US, "%.1f", current),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = color
+            )
+            Text(
+                text = String.format(Locale.US, "/%.0fг", goal),
+                fontSize = 11.sp,
+                color = Color.DarkGray,
+                modifier = Modifier.padding(bottom = 1.dp)
+            )
         }
     }
 }
 
 @Composable
-fun MacroBadge(label: String, value: Float, color: Color) {
-    Column(horizontalAlignment = Alignment.Start) {
-        Text(text = label, fontSize = 12.sp, color = Color.DarkGray)
-        Text(
-            text = String.format(Locale.US, "%.1f г", value),
-            fontSize = 18.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = color
+fun FullHeightThumbnail(photoPath: String?, contentDescription: String?) {
+    if (photoPath != null && File(photoPath).exists()) {
+        AsyncImage(
+            model = File(photoPath),
+            contentDescription = contentDescription,
+            modifier = Modifier
+                .width(74.dp)
+                .fillMaxHeight(),
+            contentScale = ContentScale.Crop
         )
+    } else {
+        Box(
+            modifier = Modifier
+                .width(74.dp)
+                .fillMaxHeight()
+                .background(Color(0xFFE0E0E0)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Default.Fastfood, contentDescription = null, tint = Color.White)
+        }
     }
 }
 
@@ -533,47 +524,55 @@ fun ProductRowItem(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .padding(horizontal = 12.dp, vertical = 3.dp)
             .clickable { onSelectToEat() },
-        elevation = CardDefaults.cardElevation(2.dp)
+        elevation = CardDefaults.cardElevation(1.dp)
     ) {
         Row(
             modifier = Modifier
-                .padding(10.dp)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ProductThumbnail(product.photoPath, product.name)
+            FullHeightThumbnail(product.photoPath, product.name)
 
-            Spacer(modifier = Modifier.width(12.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(product.name, fontWeight = FontWeight.Bold, maxLines = 1)
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    product.name,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = 17.sp
+                )
+                Spacer(Modifier.height(2.dp))
                 Text(
                     text = String.format(
                         Locale.US,
-                        "100г: %.0f ккал (Б:%.1f Ж:%.1f У:%.1f)",
+                        "100г: %.0f ккал • Б:%.1f Ж:%.1f У:%.1f",
                         product.kcalPer100, product.proteinPer100, product.fatPer100, product.carbsPer100
                     ),
                     fontSize = 12.sp,
-                    color = Color.DarkGray
+                    color = Color.DarkGray,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 if (product.portionWeightGrams != null && product.portionKcal != null) {
                     Text(
-                        text = String.format(
-                            Locale.US,
-                            "Порция (%.0fг): %.0f ккал",
-                            product.portionWeightGrams, product.portionKcal
-                        ),
-                        fontSize = 12.sp,
+                        text = String.format(Locale.US, "Порция (%.0fг): %.0f ккал", product.portionWeightGrams, product.portionKcal),
+                        fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Medium
                     )
                 }
             }
 
-            IconButton(onClick = onEditClick) {
-                Icon(Icons.Default.Edit, contentDescription = "Редактировать карточку")
+            IconButton(onClick = onEditClick, modifier = Modifier.padding(end = 2.dp)) {
+                Icon(Icons.Default.Edit, contentDescription = "Редактировать", modifier = Modifier.size(20.dp))
             }
         }
     }
@@ -591,47 +590,54 @@ fun DiaryRowItem(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .padding(horizontal = 12.dp, vertical = 3.dp)
             .clickable { onEditProduct() },
         elevation = CardDefaults.cardElevation(1.dp)
     ) {
         Row(
             modifier = Modifier
-                .padding(10.dp)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ProductThumbnail(item.product.photoPath, item.product.name)
+            // Фото во всю высоту карточки записи
+            FullHeightThumbnail(item.product.photoPath, item.product.name)
 
-            Spacer(modifier = Modifier.width(12.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(item.product.name, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
                 Text(
-                    text = String.format(
-                        Locale.US,
-                        "%.0f г  •  %.0f ккал",
-                        item.entry.gramsConsumed,
-                        kcal
-                    ),
-                    fontSize = 13.sp,
+                    item.product.name,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = 17.sp
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = String.format(Locale.US, "%.0f г  •  %.0f ккал", item.entry.gramsConsumed, kcal),
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.primary
                 )
                 Text(
                     text = String.format(
                         Locale.US,
-                        "Б: %.1f г  Ж: %.1f г  У: %.1f г",
+                        "Б: %.1f  Ж: %.1f  У: %.1f",
                         item.product.proteinPer100 * ratio,
                         item.product.fatPer100 * ratio,
                         item.product.carbsPer100 * ratio
                     ),
-                    fontSize = 12.sp,
+                    fontSize = 11.sp,
                     color = Color.Gray
                 )
             }
-            IconButton(onClick = onDelete) {
-                Icon(Icons.Default.Delete, contentDescription = "Удалить запись", tint = Color(0xFFD32F2F))
+
+            IconButton(onClick = onDelete, modifier = Modifier.padding(end = 2.dp)) {
+                Icon(Icons.Default.Delete, contentDescription = "Удалить", tint = Color(0xFFD32F2F), modifier = Modifier.size(20.dp))
             }
         }
     }
@@ -644,24 +650,25 @@ fun AddConsumptionDialog(
     onDismiss: () -> Unit,
     onConfirm: (Float) -> Unit
 ) {
-    var gramsText by remember {
-        mutableStateOf(product.portionWeightGrams?.toInt()?.toString() ?: "100")
-    }
+    var gramsText by remember { mutableStateOf(product.portionWeightGrams?.toInt()?.toString() ?: "100") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Добавить ($dateLabel): ${product.name}") },
+        title = { Text("Внести ($dateLabel)", fontSize = 18.sp) },
         text = {
             Column {
+                Text(product.name, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = gramsText,
                     onValueChange = { gramsText = it },
-                    label = { Text("Вес съеденного (граммы)") },
+                    label = { Text("Вес (граммы)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(Modifier.height(8.dp))
                 if (product.portionWeightGrams != null) {
+                    Spacer(Modifier.height(6.dp))
                     AssistChip(
                         onClick = { gramsText = product.portionWeightGrams.toInt().toString() },
                         label = { Text("1 порция (${product.portionWeightGrams.toInt()} г)") }
@@ -673,16 +680,13 @@ fun AddConsumptionDialog(
             Button(onClick = {
                 val g = gramsText.replace(",", ".").toFloatOrNull() ?: 0f
                 if (g > 0) onConfirm(g)
-            }) {
-                Text("Внести в дневник")
-            }
+            }) { Text("Добавить") }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Отмена") }
-        }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProductEditorDialog(
     product: Product?,
@@ -702,11 +706,17 @@ fun ProductEditorDialog(
     var fat100 by remember { mutableStateOf(prefilledData?.fat?.toString() ?: product?.fatPer100?.toString() ?: "") }
     var carbs100 by remember { mutableStateOf(prefilledData?.carbs?.toString() ?: product?.carbsPer100?.toString() ?: "") }
     var portionGrams by remember { mutableStateOf(prefilledData?.weightGrams?.toString() ?: product?.portionWeightGrams?.toString() ?: "") }
-    var extraNutrients by remember { mutableStateOf(prefilledData?.extraNutrients ?: product?.extraNutrients ?: "") }
+
+    // Динамический список отдельных полей (соль, витамины, минералы) — пустой по умолчанию, если не отпарсились
+    val nutrientsList = remember {
+        mutableStateListOf<NutrientItem>().apply {
+            if (prefilledData != null) addAll(prefilledData.nutrients)
+            else if (product != null) addAll(product.getNutrientsList())
+        }
+    }
+
     var photoPath by remember { mutableStateOf(prefilledData?.photoPath ?: product?.photoPath) }
     var isLoading by remember { mutableStateOf(false) }
-
-    // Состояние открытия простого редактора обрезки и поворота фото
     var showImageCropper by remember { mutableStateOf(false) }
 
     val k100Val = kcal100.replace(",", ".").toFloatOrNull() ?: 0f
@@ -723,14 +733,16 @@ fun ProductEditorDialog(
         if (parsed.carbs >= 0f) carbs100 = parsed.carbs.toString()
         if (parsed.weightGrams != null) portionGrams = parsed.weightGrams.toString()
         if (parsed.photoPath != null) photoPath = parsed.photoPath
-        if (parsed.extraNutrients.isNotBlank()) extraNutrients = parsed.extraNutrients
+        if (parsed.nutrients.isNotEmpty()) {
+            nutrientsList.clear()
+            nutrientsList.addAll(parsed.nutrients)
+        }
         Toast.makeText(context, "Данные извлечены!", Toast.LENGTH_SHORT).show()
     }
 
     val takePictureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
         if (success && tempCameraUri != null) {
-            val bmp = uriToBitmap(context, tempCameraUri!!)
-            if (bmp != null) {
+            uriToBitmap(context, tempCameraUri!!)?.let { bmp ->
                 isLoading = true
                 scope.launch {
                     val parsed = parser.parseBarcodePhoto(bmp)
@@ -749,35 +761,23 @@ fun ProductEditorDialog(
     }
 
     val cameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startCameraCapture()
-        else Toast.makeText(context, "Нужно разрешение на камеру", Toast.LENGTH_SHORT).show()
+        if (granted) startCameraCapture() else Toast.makeText(context, "Нужно разрешение на камеру", Toast.LENGTH_SHORT).show()
     }
 
     fun launchBarcodeScanner() {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-            startCameraCapture()
-        } else {
-            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-        }
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) startCameraCapture()
+        else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
     }
 
-    LaunchedEffect(autoLaunchCamera) {
-        if (autoLaunchCamera) launchBarcodeScanner()
-    }
+    LaunchedEffect(autoLaunchCamera) { if (autoLaunchCamera) launchBarcodeScanner() }
 
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        uri?.let {
-            val bmp = uriToBitmap(context, it)
-            if (bmp != null) {
-                photoPath = parser.saveBitmapToInternalStorage(bmp)
-            }
-        }
+        uri?.let { uriToBitmap(context, it)?.let { bmp -> photoPath = parser.saveBitmapToInternalStorage(bmp) } }
     }
 
     val screenshotParserLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         uri?.let {
-            val bmp = uriToBitmap(context, it)
-            if (bmp != null) {
+            uriToBitmap(context, it)?.let { bmp ->
                 isLoading = true
                 scope.launch {
                     val parsed = parser.parseStoreScreenshot(bmp)
@@ -788,67 +788,79 @@ fun ProductEditorDialog(
         }
     }
 
-    // Диалог масштабирования, обрезки и поворота изображения
     if (showImageCropper && photoPath != null && File(photoPath!!).exists()) {
         ImageCropperDialog(
             imagePath = photoPath!!,
             parser = parser,
             onDismiss = { showImageCropper = false },
-            onImageSaved = { updatedPath ->
-                photoPath = updatedPath
-                showImageCropper = false
-            }
+            onImageSaved = { updatedPath -> photoPath = updatedPath; showImageCropper = false }
         )
     }
 
-    AlertDialog(
+    // Широкое окно на 96% ширины экрана, чтобы надписи не переносились в столбик
+    BasicAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (product == null) "Новый продукт" else "Редактировать карточку") },
-        text = {
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth(0.96f)
+            .padding(vertical = 12.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(14.dp)
                     .verticalScroll(rememberScrollState())
             ) {
-                Button(
-                    onClick = { launchBarcodeScanner() },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !isLoading
-                ) {
-                    Icon(Icons.Default.QrCodeScanner, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Скан штрихкода камерой")
-                }
+                Text(
+                    text = if (product == null) "Новый продукт" else "Редактировать карточку",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(8.dp))
 
-                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = { launchBarcodeScanner() },
+                        modifier = Modifier.weight(1f),
+                        enabled = !isLoading,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Штрихкод", fontSize = 13.sp, maxLines = 1)
+                    }
 
-                OutlinedButton(
-                    onClick = { screenshotParserLauncher.launch("image/*") },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !isLoading
-                ) {
-                    Icon(Icons.Default.DocumentScanner, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Скриншот Магнит / Пятёрочка")
+                    OutlinedButton(
+                        onClick = { screenshotParserLauncher.launch("image/*") },
+                        modifier = Modifier.weight(1f),
+                        enabled = !isLoading,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Default.DocumentScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Скрин Магнит", fontSize = 13.sp, maxLines = 1)
+                    }
                 }
 
                 if (isLoading) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
                 }
 
                 Spacer(Modifier.height(8.dp))
 
-                // Блок изображения продукта + кнопки выбора и редактирования (обрезка/поворот)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                // Блок фото + кнопки редактирования
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     if (photoPath != null && File(photoPath!!).exists()) {
                         AsyncImage(
                             model = File(photoPath!!),
-                            contentDescription = "Фото продукта",
+                            contentDescription = null,
                             modifier = Modifier
-                                .size(68.dp)
+                                .size(64.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .border(1.dp, Color.LightGray, RoundedCornerShape(8.dp))
                                 .clickable { showImageCropper = true },
@@ -856,14 +868,9 @@ fun ProductEditorDialog(
                         )
                     } else {
                         Box(
-                            modifier = Modifier
-                                .size(68.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFFEEEEEE)),
+                            modifier = Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFFEEEEEE)),
                             contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Default.Image, contentDescription = null, tint = Color.Gray)
-                        }
+                        ) { Icon(Icons.Default.Image, contentDescription = null, tint = Color.Gray) }
                     }
 
                     Spacer(Modifier.width(8.dp))
@@ -871,149 +878,206 @@ fun ProductEditorDialog(
                     Column {
                         TextButton(
                             onClick = { photoPicker.launch("image/*") },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier.height(32.dp)
                         ) {
-                            Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Выбрать фото", fontSize = 13.sp)
+                            Text("Выбрать фото", fontSize = 13.sp, maxLines = 1)
                         }
 
                         if (photoPath != null && File(photoPath!!).exists()) {
                             TextButton(
                                 onClick = { showImageCropper = true },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                modifier = Modifier.height(32.dp)
                             ) {
-                                Icon(Icons.Default.CropRotate, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.CropRotate, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Обрезать / Повернуть", fontSize = 13.sp)
+                                Text("Обрезать / Повернуть", fontSize = 13.sp, maxLines = 1)
                             }
                         }
                     }
                 }
 
+                Spacer(Modifier.height(6.dp))
+
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
                     label = { Text("Название продукта") },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    maxLines = 2
                 )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Spacer(Modifier.height(6.dp))
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedTextField(
                         value = kcal100,
                         onValueChange = { kcal100 = it },
-                        label = { Text("Ккал / 100г") },
+                        label = { Text("Ккал/100г", fontSize = 12.sp) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
                         value = prot100,
                         onValueChange = { prot100 = it },
-                        label = { Text("Белки") },
+                        label = { Text("Белки", fontSize = 12.sp) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Spacer(Modifier.height(6.dp))
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedTextField(
                         value = fat100,
                         onValueChange = { fat100 = it },
-                        label = { Text("Жиры") },
+                        label = { Text("Жиры", fontSize = 12.sp) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
                         value = carbs100,
                         onValueChange = { carbs100 = it },
-                        label = { Text("Углеводы") },
+                        label = { Text("Углеводы", fontSize = 12.sp) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
                 }
 
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
 
                 OutlinedTextField(
                     value = portionGrams,
                     onValueChange = { portionGrams = it },
-                    label = { Text("Вес 1 порции / упаковки в г (опционально)") },
+                    label = { Text("Вес 1 порции в г (опционально)", fontSize = 13.sp) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (calculatedPortionKcal != null) {
                     Text(
-                        text = String.format(Locale.US, "Пересчёт на 1 порцию: %.1f ккал", calculatedPortionKcal),
+                        text = String.format(Locale.US, "Порция: %.1f ккал", calculatedPortionKcal),
                         color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(top = 4.dp)
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(top = 3.dp)
                     )
                 }
 
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
 
+                // Построчная таблица соли, витаминов и минералов (появляется ТОЛЬКО если отпарсились или нажата кнопка "+ Добавить")
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Соль, витамины, минералы:", style = MaterialTheme.typography.labelLarge)
+                    Text("Витамины, минералы, соль:", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     TextButton(
-                        onClick = {
-                            if (name.isNotBlank()) {
-                                extraNutrients = parser.getMicronutrientsHint(name)
-                            }
-                        },
-                        enabled = name.isNotBlank()
+                        onClick = { nutrientsList.add(NutrientItem("", 0f, "мг")) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier.height(30.dp)
                     ) {
-                        Icon(Icons.Default.AutoAwesome, contentDescription = null)
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Справка")
+                        Text("Добавить поле", fontSize = 12.sp, maxLines = 1)
                     }
                 }
 
-                OutlinedTextField(
-                    value = extraNutrients,
-                    onValueChange = { extraNutrients = it },
-                    placeholder = { Text("Соль, витамины, минералы...") },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 3
-                )
+                nutrientsList.forEachIndexed { index, item ->
+                    var amountStr by remember(index, item.name) {
+                        mutableStateOf(if (item.amountPer100 > 0f) item.amountPer100.toString() else "")
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = item.name,
+                            onValueChange = { nutrientsList[index] = item.copy(name = it) },
+                            placeholder = { Text("Напр. Соль", fontSize = 12.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1.4f)
+                        )
+                        OutlinedTextField(
+                            value = amountStr,
+                            onValueChange = {
+                                amountStr = it
+                                val v = it.replace(",", ".").toFloatOrNull() ?: 0f
+                                nutrientsList[index] = item.copy(amountPer100 = v)
+                            },
+                            placeholder = { Text("0", fontSize = 12.sp) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(0.8f)
+                        )
+                        OutlinedTextField(
+                            value = item.unit,
+                            onValueChange = { nutrientsList[index] = item.copy(unit = it) },
+                            placeholder = { Text("мг", fontSize = 12.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(0.6f)
+                        )
+                        IconButton(
+                            onClick = { nutrientsList.removeAt(index) },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Удалить", modifier = Modifier.size(16.dp), tint = Color.Gray)
+                        }
+                    }
+                }
 
                 if (onDelete != null) {
-                    TextButton(onClick = onDelete, colors = ButtonDefaults.textButtonColors(contentColor = Color.Red)) {
-                        Text("Удалить продукт из базы")
+                    TextButton(
+                        onClick = onDelete,
+                        colors = ButtonDefaults.textButtonColors(contentColor = Color.Red),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                    ) {
+                        Text("Удалить продукт из базы", fontSize = 12.sp)
                     }
                 }
-            }
-        },
-        confirmButton = {
-            Button(onClick = {
-                if (name.isNotBlank()) {
-                    onSave(
-                        Product(
-                            id = product?.id ?: 0,
-                            name = name.trim(),
-                            kcalPer100 = kcal100.replace(",", ".").toFloatOrNull() ?: 0f,
-                            proteinPer100 = prot100.replace(",", ".").toFloatOrNull() ?: 0f,
-                            fatPer100 = fat100.replace(",", ".").toFloatOrNull() ?: 0f,
-                            carbsPer100 = carbs100.replace(",", ".").toFloatOrNull() ?: 0f,
-                            portionWeightGrams = portionGrams.replace(",", ".").toFloatOrNull(),
-                            photoPath = photoPath,
-                            extraNutrients = extraNutrients,
-                            usageCount = product?.usageCount ?: 0,
-                            createdAt = product?.createdAt ?: System.currentTimeMillis()
-                        )
-                    )
+
+                Spacer(Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onDismiss) { Text("Отмена") }
+                    Spacer(Modifier.width(8.dp))
+                    Button(onClick = {
+                        if (name.isNotBlank()) {
+                            onSave(
+                                Product(
+                                    id = product?.id ?: 0,
+                                    name = name.trim(),
+                                    kcalPer100 = kcal100.replace(",", ".").toFloatOrNull() ?: 0f,
+                                    proteinPer100 = prot100.replace(",", ".").toFloatOrNull() ?: 0f,
+                                    fatPer100 = fat100.replace(",", ".").toFloatOrNull() ?: 0f,
+                                    carbsPer100 = carbs100.replace(",", ".").toFloatOrNull() ?: 0f,
+                                    portionWeightGrams = portionGrams.replace(",", ".").toFloatOrNull(),
+                                    photoPath = photoPath,
+                                    extraNutrients = Product.nutrientsToJson(nutrientsList),
+                                    usageCount = product?.usageCount ?: 0,
+                                    createdAt = product?.createdAt ?: System.currentTimeMillis()
+                                )
+                            )
+                        }
+                    }) { Text("Сохранить") }
                 }
-            }) {
-                Text("Сохранить")
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Отмена") }
         }
-    )
+    }
 }
 
 @Composable
@@ -1022,11 +1086,17 @@ fun SettingsDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val goals by vm.dailyGoals.collectAsState()
+
+    var kcalGoal by remember { mutableStateOf(goals.kcal.toInt().toString()) }
+    var protGoal by remember { mutableStateOf(goals.protein.toInt().toString()) }
+    var fatGoal by remember { mutableStateOf(goals.fat.toInt().toString()) }
+    var carbsGoal by remember { mutableStateOf(goals.carbs.toInt().toString()) }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         uri?.let {
             vm.exportToCsvUri(it) { ok ->
-                Toast.makeText(context, if (ok) "База выгружена! Откройте файл в Google Таблицах" else "Ошибка экспорта", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, if (ok) "База выгружена в CSV" else "Ошибка экспорта", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -1034,42 +1104,75 @@ fun SettingsDialog(
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let {
             vm.importFromCsvUri(it) { count ->
-                Toast.makeText(context, "Обновлено/добавлено продуктов: $count", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, "Обновлено продуктов: $count", Toast.LENGTH_SHORT).show()
             }
         }
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Синхронизация с Google Таблицами") },
+        title = { Text("Суточная норма и база", fontSize = 18.sp) },
         text = {
             Column {
-                Text(
-                    "Приложение работает полностью автономно без API-ключей. Вы можете выгрузить базу в CSV для правки в Google Таблицах и загрузить обратно:",
-                    fontSize = 13.sp
-                )
-                Spacer(Modifier.height(16.dp))
+                Text("Суточная норма КБЖУ:", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(
+                        value = kcalGoal, onValueChange = { kcalGoal = it },
+                        label = { Text("Ккал", fontSize = 11.sp) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true, modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = protGoal, onValueChange = { protGoal = it },
+                        label = { Text("Белки", fontSize = 11.sp) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true, modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(
+                        value = fatGoal, onValueChange = { fatGoal = it },
+                        label = { Text("Жиры", fontSize = 11.sp) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true, modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = carbsGoal, onValueChange = { carbsGoal = it },
+                        label = { Text("Углеводы", fontSize = 11.sp) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true, modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Spacer(Modifier.height(14.dp))
+                Text("Синхронизация базы (Google Таблицы):", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = { exportLauncher.launch("food_database.csv") },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Экспорт CSV")
+                    OutlinedButton(onClick = { exportLauncher.launch("food_database.csv") }, modifier = Modifier.weight(1f)) {
+                        Text("Экспорт CSV", fontSize = 12.sp)
                     }
-                    OutlinedButton(
-                        onClick = { importLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "*/*")) },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Импорт CSV")
+                    OutlinedButton(onClick = { importLauncher.launch(arrayOf("text/csv", "*/*")) }, modifier = Modifier.weight(1f)) {
+                        Text("Импорт CSV", fontSize = 12.sp)
                     }
                 }
             }
         },
         confirmButton = {
-            Button(onClick = onDismiss) {
-                Text("Закрыть")
-            }
-        }
+            Button(onClick = {
+                vm.saveDailyGoals(
+                    DailyGoals(
+                        kcal = kcalGoal.toFloatOrNull() ?: 2200f,
+                        protein = protGoal.toFloatOrNull() ?: 150f,
+                        fat = fatGoal.toFloatOrNull() ?: 70f,
+                        carbs = carbsGoal.toFloatOrNull() ?: 220f
+                    )
+                )
+                onDismiss()
+            }) { Text("Сохранить") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
     )
 }
 
@@ -1077,9 +1180,7 @@ fun uriToBitmap(context: Context, uri: Uri): Bitmap? {
     return try {
         val raw = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val source = ImageDecoder.createSource(context.contentResolver, uri)
-            ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
-                decoder.isMutableRequired = true
-            }
+            ImageDecoder.decodeBitmap(source) { decoder, _, _ -> decoder.isMutableRequired = true }
         } else {
             @Suppress("DEPRECATION")
             MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
@@ -1088,10 +1189,6 @@ fun uriToBitmap(context: Context, uri: Uri): Bitmap? {
         if (raw.width > maxDim || raw.height > maxDim) {
             val scale = maxDim.toFloat() / maxOf(raw.width, raw.height)
             Bitmap.createScaledBitmap(raw, (raw.width * scale).toInt(), (raw.height * scale).toInt(), true)
-        } else {
-            raw
-        }
-    } catch (e: Exception) {
-        null
-    }
+        } else raw
+    } catch (e: Exception) { null }
 }
