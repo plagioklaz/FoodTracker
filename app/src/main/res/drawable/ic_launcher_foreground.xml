@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Листок -->
+    <path
+        android:fillColor="#A5D6A7"
+        android:pathData="M55,33 C55,25 63,21 69,23 C68,30 62,34 55,33 Z" />
+    <!-- Черенок -->
+    <path
+        android:fillColor="#E8F5E9"
+        android:pathData="M52.5,24 L55.5,24 L55.5,36 L52.5,36 Z" />
+    <!-- Яблоко -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,39 C48,35 37,37 35,48 C33,59 40,76 48,78 C51,79 53,77 54,77 C55,77 57,79 60,78 C68,76 75,59 73,48 C71,37 60,35 54,39 Z" />
+</vector>

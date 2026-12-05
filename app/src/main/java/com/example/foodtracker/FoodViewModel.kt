@@ -2,7 +2,6 @@ package com.example.foodtracker
 
 import android.app.Application
 import android.content.Context
-import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -33,6 +32,22 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         _apiKey.value = key.trim()
     }
 
+    // Выбранная дата (в миллисекундах, по умолчанию — сегодня)
+    private val _selectedDateMillis = MutableStateFlow(System.currentTimeMillis())
+    val selectedDateMillis: StateFlow<Long> = _selectedDateMillis.asStateFlow()
+
+    fun selectDate(millis: Long) {
+        _selectedDateMillis.value = millis
+    }
+
+    fun shiftDateByDays(days: Int) {
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = _selectedDateMillis.value
+            add(Calendar.DAY_OF_MONTH, days)
+        }
+        _selectedDateMillis.value = cal.timeInMillis
+    }
+
     // Поисковый запрос
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -47,26 +62,31 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         .flatMapLatest { query -> dao.getProductsSorted(query) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    // Записи за текущий день
-    private val dayBounds: Pair<Long, Long>
-        get() {
-            val cal = Calendar.getInstance()
-            cal.set(Calendar.HOUR_OF_DAY, 0)
-            cal.set(Calendar.MINUTE, 0)
-            cal.set(Calendar.SECOND, 0)
-            cal.set(Calendar.MILLISECOND, 0)
-            val start = cal.timeInMillis
-            cal.add(Calendar.DAY_OF_MONTH, 1)
-            val end = cal.timeInMillis - 1
-            return start to end
+    // Записи за ВЫБРАННЫЙ день
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val selectedDayDiary: StateFlow<List<DiaryItemWithProduct>> = _selectedDateMillis
+        .flatMapLatest { dateMillis ->
+            val (start, end) = getDayBounds(dateMillis)
+            dao.getDiaryForDay(start, end)
         }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val todayDiary: StateFlow<List<DiaryItemWithProduct>> =
-        dao.getDiaryForDay(dayBounds.first, dayBounds.second)
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    private fun getDayBounds(timeMillis: Long): Pair<Long, Long> {
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = timeMillis
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val start = cal.timeInMillis
+        cal.add(Calendar.DAY_OF_MONTH, 1)
+        val end = cal.timeInMillis - 1
+        return start to end
+    }
 
-    // Сводка КБЖУ за день
-    val dailySummary: StateFlow<DailySummary> = todayDiary.map { list ->
+    // Сводка КБЖУ за выбранный день
+    val dailySummary: StateFlow<DailySummary> = selectedDayDiary.map { list ->
         var kcal = 0f
         var p = 0f
         var f = 0f
@@ -81,12 +101,30 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         DailySummary(kcal, p, f, c)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DailySummary())
 
-    // Действия с дневником
+    // Добавление съеденного продукта в выбранный в календаре день
     fun addFoodToDiary(product: Product, grams: Float) {
         viewModelScope.launch {
-            dao.insertDiaryEntry(DiaryEntry(productId = product.id, gramsConsumed = grams))
+            val targetTimestamp = mergeSelectedDateWithCurrentTime(_selectedDateMillis.value)
+            dao.insertDiaryEntry(
+                DiaryEntry(
+                    productId = product.id,
+                    gramsConsumed = grams,
+                    timestamp = targetTimestamp
+                )
+            )
             dao.incrementUsage(product.id)
         }
+    }
+
+    private fun mergeSelectedDateWithCurrentTime(selectedMillis: Long): Long {
+        val now = Calendar.getInstance()
+        val target = Calendar.getInstance().apply {
+            timeInMillis = selectedMillis
+            set(Calendar.HOUR_OF_DAY, now.get(Calendar.HOUR_OF_DAY))
+            set(Calendar.MINUTE, now.get(Calendar.MINUTE))
+            set(Calendar.SECOND, now.get(Calendar.SECOND))
+        }
+        return target.timeInMillis
     }
 
     fun removeDiaryEntry(entry: DiaryEntry) {
@@ -141,7 +179,7 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 getApplication<Application>().contentResolver.openInputStream(uri)?.use { input ->
                     val reader = BufferedReader(InputStreamReader(input, Charsets.UTF_8))
-                    reader.readLine() // пропускаем заголовок
+                    reader.readLine()
                     var line: String?
                     while (reader.readLine().also { line = it } != null) {
                         val parts = line!!.split(";")

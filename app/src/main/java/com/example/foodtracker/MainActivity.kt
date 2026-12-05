@@ -43,6 +43,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
@@ -60,10 +63,11 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
     val summary by vm.dailySummary.collectAsState()
-    val diary by vm.todayDiary.collectAsState()
+    val diary by vm.selectedDayDiary.collectAsState()
     val products by vm.products.collectAsState()
     val searchQuery by vm.searchQuery.collectAsState()
     val apiKey by vm.apiKey.collectAsState()
+    val selectedDateMillis by vm.selectedDateMillis.collectAsState()
 
     var showDatabaseSheet by remember { mutableStateOf(false) }
     var editingProduct by remember { mutableStateOf<Product?>(null) }
@@ -71,6 +75,11 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
     var startCameraImmediately by remember { mutableStateOf(false) }
     var addingToDiaryProduct by remember { mutableStateOf<Product?>(null) }
     var showSettingsDialog by remember { mutableStateOf(false) }
+    var showDatePicker by remember { mutableStateOf(false) }
+
+    val formattedDateLabel = remember(selectedDateMillis) {
+        formatFriendlyDate(selectedDateMillis)
+    }
 
     Scaffold(
         topBar = {
@@ -81,8 +90,9 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp)
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
+                    // Верхняя строка: Название + Навигатор календаря + Настройки
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -91,20 +101,72 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                         Text(
                             text = "FoodTracker",
                             style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
-                        IconButton(onClick = { showSettingsDialog = true }) {
-                            Icon(Icons.Default.Settings, contentDescription = "Настройки ИИ и Таблиц")
+
+                        // Переключатель дней и кнопка календаря
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.65f))
+                                .padding(horizontal = 4.dp)
+                        ) {
+                            IconButton(
+                                onClick = { vm.shiftDateByDays(-1) },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(Icons.Default.ChevronLeft, contentDescription = "Предыдущий день")
+                            }
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clickable { showDatePicker = true }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.CalendarToday,
+                                    contentDescription = "Выбрать дату",
+                                    modifier = Modifier.size(15.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = formattedDateLabel,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+
+                            IconButton(
+                                onClick = { vm.shiftDateByDays(1) },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(Icons.Default.ChevronRight, contentDescription = "Следующий день")
+                            }
+                        }
+
+                        IconButton(
+                            onClick = { showSettingsDialog = true },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(Icons.Default.Settings, contentDescription = "Настройки")
                         }
                     }
 
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    // Сводка ккал и БЖУ за выбранный день
                     Text(
                         text = String.format(Locale.US, "%.0f ккал", summary.totalKcal),
-                        fontSize = 34.sp,
+                        fontSize = 32.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -130,6 +192,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                 .padding(padding)
                 .fillMaxSize()
         ) {
+            // Быстрый поиск по базе
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { vm.updateSearchQuery(it) },
@@ -151,7 +214,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
 
             if (searchQuery.isNotEmpty()) {
                 Text(
-                    "Результаты из базы (нажмите, чтобы съесть):",
+                    "Результаты из базы (нажмите, чтобы добавить в «$formattedDateLabel»):",
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary
@@ -166,17 +229,36 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                     }
                 }
             } else {
-                Text(
-                    "Съедено сегодня:",
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.titleSmall
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Рацион за $formattedDateLabel:",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    if (!isToday(selectedDateMillis)) {
+                        TextButton(
+                            onClick = { vm.selectDate(System.currentTimeMillis()) },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        ) {
+                            Text("Вернуться в сегодня", fontSize = 12.sp)
+                        }
+                    }
+                }
+
                 if (diary.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("Пока пусто. Нажмите + или введите название в поиск", color = Color.Gray)
+                        Text("За этот день записей нет. Нажмите + или введите название", color = Color.Gray)
                     }
                 } else {
-                    LazyColumn(modifier = Modifier.weight(1f)) {
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(bottom = 80.dp)
+                    ) {
                         items(diary) { item ->
                             DiaryRowItem(
                                 item = item,
@@ -187,6 +269,29 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                     }
                 }
             }
+        }
+    }
+
+    // Системный диалог календаря для выбора любой даты
+    if (showDatePicker) {
+        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = selectedDateMillis)
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    datePickerState.selectedDateMillis?.let { vm.selectDate(it) }
+                    showDatePicker = false
+                }) {
+                    Text("Выбрать")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text("Отмена")
+                }
+            }
+        ) {
+            DatePicker(state = datePickerState)
         }
     }
 
@@ -206,7 +311,6 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                 ) {
                     Text("База продуктов", style = MaterialTheme.typography.titleLarge)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        // Быстрый запуск сканирования штрихкода камерой
                         FilledTonalIconButton(onClick = {
                             startCameraImmediately = true
                             isCreatingNewProduct = true
@@ -253,6 +357,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
     addingToDiaryProduct?.let { prod ->
         AddConsumptionDialog(
             product = prod,
+            dateLabel = formattedDateLabel,
             onDismiss = { addingToDiaryProduct = null },
             onConfirm = { grams ->
                 vm.addFoodToDiary(prod, grams)
@@ -298,6 +403,58 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
     }
 }
 
+fun isToday(millis: Long): Boolean {
+    val c1 = Calendar.getInstance()
+    val c2 = Calendar.getInstance().apply { timeInMillis = millis }
+    return c1.get(Calendar.YEAR) == c2.get(Calendar.YEAR) &&
+            c1.get(Calendar.DAY_OF_YEAR) == c2.get(Calendar.DAY_OF_YEAR)
+}
+
+fun formatFriendlyDate(millis: Long): String {
+    val now = Calendar.getInstance()
+    val target = Calendar.getInstance().apply { timeInMillis = millis }
+
+    if (now.get(Calendar.YEAR) == target.get(Calendar.YEAR) &&
+        now.get(Calendar.DAY_OF_YEAR) == target.get(Calendar.DAY_OF_YEAR)
+    ) {
+        return "Сегодня"
+    }
+
+    now.add(Calendar.DAY_OF_YEAR, -1)
+    if (now.get(Calendar.YEAR) == target.get(Calendar.YEAR) &&
+        now.get(Calendar.DAY_OF_YEAR) == target.get(Calendar.DAY_OF_YEAR)
+    ) {
+        return "Вчера"
+    }
+
+    val sdf = SimpleDateFormat("d MMM yyyy", Locale("ru"))
+    return sdf.format(Date(millis))
+}
+
+@Composable
+fun ProductThumbnail(photoPath: String?, contentDescription: String?) {
+    if (photoPath != null && File(photoPath).exists()) {
+        AsyncImage(
+            model = File(photoPath),
+            contentDescription = contentDescription,
+            modifier = Modifier
+                .size(54.dp)
+                .clip(RoundedCornerShape(8.dp)),
+            contentScale = ContentScale.Crop
+        )
+    } else {
+        Box(
+            modifier = Modifier
+                .size(54.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0xFFE0E0E0)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Default.Fastfood, contentDescription = null, tint = Color.White)
+        }
+    }
+}
+
 @Composable
 fun MacroBadge(label: String, value: Float, color: Color) {
     Column(horizontalAlignment = Alignment.Start) {
@@ -330,26 +487,7 @@ fun ProductRowItem(
                 .fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (product.photoPath != null && File(product.photoPath).exists()) {
-                AsyncImage(
-                    model = File(product.photoPath),
-                    contentDescription = product.name,
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(RoundedCornerShape(8.dp)),
-                    contentScale = ContentScale.Crop
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color.LightGray),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Default.Fastfood, contentDescription = null, tint = Color.White)
-                }
-            }
+            ProductThumbnail(product.photoPath, product.name)
 
             Spacer(modifier = Modifier.width(12.dp))
 
@@ -398,32 +536,47 @@ fun DiaryRowItem(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 4.dp)
-            .clickable { onEditProduct() }
+            .clickable { onEditProduct() },
+        elevation = CardDefaults.cardElevation(1.dp)
     ) {
         Row(
             modifier = Modifier
-                .padding(12.dp)
+                .padding(10.dp)
                 .fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // Фото продукта на главном экране в списке съеденного
+            ProductThumbnail(item.product.photoPath, item.product.name)
+
+            Spacer(modifier = Modifier.width(12.dp))
+
             Column(modifier = Modifier.weight(1f)) {
-                Text(item.product.name, fontWeight = FontWeight.SemiBold)
+                Text(item.product.name, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 Text(
                     text = String.format(
                         Locale.US,
-                        "%.0f г  •  %.0f ккал (Б:%.1f Ж:%.1f У:%.1f)",
+                        "%.0f г  •  %.0f ккал",
                         item.entry.gramsConsumed,
-                        kcal,
+                        kcal
+                    ),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = String.format(
+                        Locale.US,
+                        "Б: %.1f г  Ж: %.1f г  У: %.1f г",
                         item.product.proteinPer100 * ratio,
                         item.product.fatPer100 * ratio,
                         item.product.carbsPer100 * ratio
                     ),
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     color = Color.Gray
                 )
             }
             IconButton(onClick = onDelete) {
-                Icon(Icons.Default.Delete, contentDescription = "Удалить запись", tint = Color.Red)
+                Icon(Icons.Default.Delete, contentDescription = "Удалить запись", tint = Color(0xFFD32F2F))
             }
         }
     }
@@ -432,6 +585,7 @@ fun DiaryRowItem(
 @Composable
 fun AddConsumptionDialog(
     product: Product,
+    dateLabel: String,
     onDismiss: () -> Unit,
     onConfirm: (Float) -> Unit
 ) {
@@ -441,7 +595,7 @@ fun AddConsumptionDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Добавить: ${product.name}") },
+        title = { Text("Добавить ($dateLabel): ${product.name}") },
         text = {
             Column {
                 OutlinedTextField(
@@ -501,7 +655,6 @@ fun ProductEditorDialog(
     val pGramsVal = portionGrams.replace(",", ".").toFloatOrNull()
     val calculatedPortionKcal = if (pGramsVal != null && pGramsVal > 0) (k100Val * pGramsVal) / 100f else null
 
-    // Временный файл для снимка с камеры
     var tempCameraUri by remember { mutableStateOf<Uri?>(null) }
 
     fun applyParsedData(parsed: ParsedProductData?) {
@@ -516,11 +669,10 @@ fun ProductEditorDialog(
             if (parsed.extraNutrients.isNotBlank()) extraNutrients = parsed.extraNutrients
             Toast.makeText(context, "Товар распознан!", Toast.LENGTH_SHORT).show()
         } else {
-            Toast.makeText(context, "Не удалось распознать. Проверьте API-ключ.", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "Не удалось распознать.", Toast.LENGTH_LONG).show()
         }
     }
 
-    // Лаунчер системной камеры для фото штрихкода / упаковки
     val takePictureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
         if (success && tempCameraUri != null) {
             val bmp = uriToBitmap(context, tempCameraUri!!)
@@ -542,7 +694,6 @@ fun ProductEditorDialog(
         takePictureLauncher.launch(uri)
     }
 
-    // Запрос разрешения на камеру
     val cameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
             startCameraCapture()
@@ -559,14 +710,12 @@ fun ProductEditorDialog(
         }
     }
 
-    // Если нажали кнопку быстрого сканера в базе — открываем камеру сразу
     LaunchedEffect(autoLaunchCamera) {
         if (autoLaunchCamera) {
             launchBarcodeScanner()
         }
     }
 
-    // Лаунчер выбора обычного фото продукта из галереи
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         uri?.let {
             val bmp = uriToBitmap(context, it)
@@ -576,7 +725,6 @@ fun ProductEditorDialog(
         }
     }
 
-    // Лаунчер парсинга скриншота из Магнита / Пятерочки
     val screenshotParserLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         uri?.let {
             val bmp = uriToBitmap(context, it)
@@ -600,7 +748,6 @@ fun ProductEditorDialog(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
             ) {
-                // Кнопка 1: Камера (Штрихкод / Упаковка)
                 Button(
                     onClick = { launchBarcodeScanner() },
                     modifier = Modifier.fillMaxWidth(),
@@ -613,7 +760,6 @@ fun ProductEditorDialog(
 
                 Spacer(Modifier.height(6.dp))
 
-                // Кнопка 2: Скриншот Магнит / Пятёрочка
                 OutlinedButton(
                     onClick = { screenshotParserLauncher.launch("image/*") },
                     modifier = Modifier.fillMaxWidth(),
@@ -728,7 +874,7 @@ fun ProductEditorDialog(
                     ) {
                         Icon(Icons.Default.AutoAwesome, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
-                        Text("Найти через ИИ")
+                        Text("Найти")
                     }
                 }
 
@@ -807,11 +953,11 @@ fun SettingsDialog(
         title = { Text("Настройки ИИ и Google Таблиц") },
         text = {
             Column {
-                Text("Gemini API Key (для сканера штрихкодов, скриншотов и витаминов):", fontSize = 12.sp)
+                Text("Gemini API Key (опционально — без ключа работает офлайн-режим):", fontSize = 12.sp)
                 OutlinedTextField(
                     value = keyInput,
                     onValueChange = { keyInput = it },
-                    placeholder = { Text("AIzaSy...") },
+                    placeholder = { Text("AIzaSy... или AQ...") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -856,7 +1002,6 @@ fun uriToBitmap(context: Context, uri: Uri): Bitmap? {
             @Suppress("DEPRECATION")
             MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
         }
-        // Сжимаем слишком большие фото с камеры (например 12 МП) до 1600px по длинной стороне для быстрой отправки в ИИ
         val maxDim = 1600
         if (raw.width > maxDim || raw.height > maxDim) {
             val scale = maxDim.toFloat() / maxOf(raw.width, raw.height)

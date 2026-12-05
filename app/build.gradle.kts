@@ -21,8 +21,8 @@ android {
         applicationId = "com.example.foodtracker"
         minSdk = 26
         targetSdk = 34
-        versionCode = 8
-        versionName = "1.0.8"
+        versionCode = 6
+        versionName = "1.0.6"
     }
 
     signingConfigs {
@@ -79,6 +79,8 @@ dependencies {
     // Coil
     implementation("io.coil-kt:coil-compose:2.5.0")
 
-    // Gemini AI SDK
-    implementation("com.google.ai.client.generativeai:generativeai:0.2.2")
+    // Офлайн-распознавание штрихкодов и текста (без API-ключей, работает локально на телефоне)
+    implementation("com.google.mlkit:barcode-scanning:17.2.0")
+    implementation("com.google.mlkit:text-recognition:16.0.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.7.3")
 }
