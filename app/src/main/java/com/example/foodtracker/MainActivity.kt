@@ -2,6 +2,7 @@ package com.example.foodtracker
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
@@ -14,7 +15,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -49,11 +52,44 @@ import java.util.Date
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
+    private val vm: FoodViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleIncomingIntent(intent)
         setContent {
             MaterialTheme(colorScheme = lightColorScheme()) {
-                FoodTrackerApp()
+                FoodTrackerApp(vm)
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_SEND) {
+            val type = intent.type ?: return
+            if (type == "text/plain") {
+                val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
+                if (!sharedText.isNullOrBlank()) {
+                    vm.handleSharedText(sharedText)
+                }
+            } else if (type.startsWith("image/")) {
+                @Suppress("DEPRECATION")
+                val imageUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                }
+                if (imageUri != null) {
+                    val bmp = uriToBitmap(this, imageUri)
+                    if (bmp != null) {
+                        vm.handleSharedImage(bmp)
+                    }
+                }
             }
         }
     }
@@ -66,16 +102,27 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
     val diary by vm.selectedDayDiary.collectAsState()
     val products by vm.products.collectAsState()
     val searchQuery by vm.searchQuery.collectAsState()
-    val apiKey by vm.apiKey.collectAsState()
     val selectedDateMillis by vm.selectedDateMillis.collectAsState()
+    val incomingParsedProduct by vm.incomingParsedProduct.collectAsState()
+    val isParsingIncoming by vm.isParsingIncoming.collectAsState()
 
     var showDatabaseSheet by remember { mutableStateOf(false) }
     var editingProduct by remember { mutableStateOf<Product?>(null) }
+    var prefilledData by remember { mutableStateOf<ParsedProductData?>(null) }
     var isCreatingNewProduct by remember { mutableStateOf(false) }
     var startCameraImmediately by remember { mutableStateOf(false) }
     var addingToDiaryProduct by remember { mutableStateOf<Product?>(null) }
     var showSettingsDialog by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
+
+    LaunchedEffect(incomingParsedProduct) {
+        incomingParsedProduct?.let { data ->
+            prefilledData = data
+            editingProduct = null
+            isCreatingNewProduct = true
+            vm.clearIncomingProduct()
+        }
+    }
 
     val formattedDateLabel = remember(selectedDateMillis) {
         formatFriendlyDate(selectedDateMillis)
@@ -92,7 +139,6 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
-                    // Верхняя строка: Название + Навигатор календаря + Настройки
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -105,7 +151,6 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
 
-                        // Переключатель дней и кнопка календаря
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
@@ -157,9 +202,12 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                         }
                     }
 
+                    if (isParsingIncoming) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+                    }
+
                     Spacer(modifier = Modifier.height(4.dp))
 
-                    // Сводка ккал и БЖУ за выбранный день
                     Text(
                         text = String.format(Locale.US, "%.0f ккал", summary.totalKcal),
                         fontSize = 32.sp,
@@ -192,7 +240,6 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                 .padding(padding)
                 .fillMaxSize()
         ) {
-            // Быстрый поиск по базе
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { vm.updateSearchQuery(it) },
@@ -224,7 +271,10 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                         ProductRowItem(
                             product = prod,
                             onSelectToEat = { addingToDiaryProduct = prod },
-                            onEditClick = { editingProduct = prod }
+                            onEditClick = {
+                                prefilledData = null
+                                editingProduct = prod
+                            }
                         )
                     }
                 }
@@ -252,7 +302,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
 
                 if (diary.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("За этот день записей нет. Нажмите + или введите название", color = Color.Gray)
+                        Text("За этот день записей нет. Нажмите + или отправьте товар из Магнита", color = Color.Gray)
                     }
                 } else {
                     LazyColumn(
@@ -263,7 +313,10 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                             DiaryRowItem(
                                 item = item,
                                 onDelete = { vm.removeDiaryEntry(item.entry) },
-                                onEditProduct = { editingProduct = item.product }
+                                onEditProduct = {
+                                    prefilledData = null
+                                    editingProduct = item.product
+                                }
                             )
                         }
                     }
@@ -272,7 +325,6 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
         }
     }
 
-    // Системный диалог календаря для выбора любой даты
     if (showDatePicker) {
         val datePickerState = rememberDatePickerState(initialSelectedDateMillis = selectedDateMillis)
         DatePickerDialog(
@@ -295,7 +347,6 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
         }
     }
 
-    // МОДАЛЬНОЕ ОКНО: База продуктов
     if (showDatabaseSheet) {
         ModalBottomSheet(
             onDismissRequest = { showDatabaseSheet = false },
@@ -312,12 +363,14 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                     Text("База продуктов", style = MaterialTheme.typography.titleLarge)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalIconButton(onClick = {
+                            prefilledData = null
                             startCameraImmediately = true
                             isCreatingNewProduct = true
                         }) {
                             Icon(Icons.Default.QrCodeScanner, contentDescription = "Сканировать штрихкод")
                         }
                         Button(onClick = {
+                            prefilledData = null
                             startCameraImmediately = false
                             isCreatingNewProduct = true
                         }) {
@@ -346,7 +399,10 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                                 addingToDiaryProduct = prod
                                 showDatabaseSheet = false
                             },
-                            onEditClick = { editingProduct = prod }
+                            onEditClick = {
+                                prefilledData = null
+                                editingProduct = prod
+                            }
                         )
                     }
                 }
@@ -370,18 +426,20 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
     if (isCreatingNewProduct || editingProduct != null) {
         ProductEditorDialog(
             product = editingProduct,
-            apiKey = apiKey,
-            aiService = vm.aiService,
+            prefilledData = prefilledData,
+            parser = vm.parser,
             autoLaunchCamera = startCameraImmediately,
             onDismiss = {
                 isCreatingNewProduct = false
                 editingProduct = null
+                prefilledData = null
                 startCameraImmediately = false
             },
             onSave = { savedProd ->
                 vm.saveProduct(savedProd)
                 isCreatingNewProduct = false
                 editingProduct = null
+                prefilledData = null
                 startCameraImmediately = false
             },
             onDelete = editingProduct?.let { prod ->
@@ -395,8 +453,6 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
 
     if (showSettingsDialog) {
         SettingsDialog(
-            currentApiKey = apiKey,
-            onSaveKey = { vm.saveApiKey(it) },
             vm = vm,
             onDismiss = { showSettingsDialog = false }
         )
@@ -545,7 +601,6 @@ fun DiaryRowItem(
                 .fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Фото продукта на главном экране в списке съеденного
             ProductThumbnail(item.product.photoPath, item.product.name)
 
             Spacer(modifier = Modifier.width(12.dp))
@@ -631,8 +686,8 @@ fun AddConsumptionDialog(
 @Composable
 fun ProductEditorDialog(
     product: Product?,
-    apiKey: String,
-    aiService: AiService,
+    prefilledData: ParsedProductData? = null,
+    parser: ProductParser,
     autoLaunchCamera: Boolean = false,
     onDismiss: () -> Unit,
     onSave: (Product) -> Unit,
@@ -641,15 +696,18 @@ fun ProductEditorDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var name by remember { mutableStateOf(product?.name ?: "") }
-    var kcal100 by remember { mutableStateOf(product?.kcalPer100?.toString() ?: "") }
-    var prot100 by remember { mutableStateOf(product?.proteinPer100?.toString() ?: "") }
-    var fat100 by remember { mutableStateOf(product?.fatPer100?.toString() ?: "") }
-    var carbs100 by remember { mutableStateOf(product?.carbsPer100?.toString() ?: "") }
-    var portionGrams by remember { mutableStateOf(product?.portionWeightGrams?.toString() ?: "") }
-    var extraNutrients by remember { mutableStateOf(product?.extraNutrients ?: "") }
-    var photoPath by remember { mutableStateOf(product?.photoPath) }
-    var isLoadingAi by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf(prefilledData?.name ?: product?.name ?: "") }
+    var kcal100 by remember { mutableStateOf(prefilledData?.kcal?.toString() ?: product?.kcalPer100?.toString() ?: "") }
+    var prot100 by remember { mutableStateOf(prefilledData?.protein?.toString() ?: product?.proteinPer100?.toString() ?: "") }
+    var fat100 by remember { mutableStateOf(prefilledData?.fat?.toString() ?: product?.fatPer100?.toString() ?: "") }
+    var carbs100 by remember { mutableStateOf(prefilledData?.carbs?.toString() ?: product?.carbsPer100?.toString() ?: "") }
+    var portionGrams by remember { mutableStateOf(prefilledData?.weightGrams?.toString() ?: product?.portionWeightGrams?.toString() ?: "") }
+    var extraNutrients by remember { mutableStateOf(prefilledData?.extraNutrients ?: product?.extraNutrients ?: "") }
+    var photoPath by remember { mutableStateOf(prefilledData?.photoPath ?: product?.photoPath) }
+    var isLoading by remember { mutableStateOf(false) }
+
+    // Состояние открытия простого редактора обрезки и поворота фото
+    var showImageCropper by remember { mutableStateOf(false) }
 
     val k100Val = kcal100.replace(",", ".").toFloatOrNull() ?: 0f
     val pGramsVal = portionGrams.replace(",", ".").toFloatOrNull()
@@ -657,30 +715,26 @@ fun ProductEditorDialog(
 
     var tempCameraUri by remember { mutableStateOf<Uri?>(null) }
 
-    fun applyParsedData(parsed: ParsedProductData?) {
-        if (parsed != null) {
-            name = parsed.name
-            kcal100 = parsed.kcal.toString()
-            prot100 = parsed.protein.toString()
-            fat100 = parsed.fat.toString()
-            carbs100 = parsed.carbs.toString()
-            if (parsed.weightGrams != null) portionGrams = parsed.weightGrams.toString()
-            if (parsed.photoPath != null) photoPath = parsed.photoPath
-            if (parsed.extraNutrients.isNotBlank()) extraNutrients = parsed.extraNutrients
-            Toast.makeText(context, "Товар распознан!", Toast.LENGTH_SHORT).show()
-        } else {
-            Toast.makeText(context, "Не удалось распознать.", Toast.LENGTH_LONG).show()
-        }
+    fun applyParsedData(parsed: ParsedProductData) {
+        name = parsed.name
+        if (parsed.kcal > 0f) kcal100 = parsed.kcal.toString()
+        if (parsed.protein > 0f) prot100 = parsed.protein.toString()
+        if (parsed.fat >= 0f) fat100 = parsed.fat.toString()
+        if (parsed.carbs >= 0f) carbs100 = parsed.carbs.toString()
+        if (parsed.weightGrams != null) portionGrams = parsed.weightGrams.toString()
+        if (parsed.photoPath != null) photoPath = parsed.photoPath
+        if (parsed.extraNutrients.isNotBlank()) extraNutrients = parsed.extraNutrients
+        Toast.makeText(context, "Данные извлечены!", Toast.LENGTH_SHORT).show()
     }
 
     val takePictureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
         if (success && tempCameraUri != null) {
             val bmp = uriToBitmap(context, tempCameraUri!!)
             if (bmp != null) {
-                isLoadingAi = true
+                isLoading = true
                 scope.launch {
-                    val parsed = aiService.parseBarcodeOrPackagePhoto(bmp, apiKey)
-                    isLoadingAi = false
+                    val parsed = parser.parseBarcodePhoto(bmp)
+                    isLoading = false
                     applyParsedData(parsed)
                 }
             }
@@ -695,11 +749,8 @@ fun ProductEditorDialog(
     }
 
     val cameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) {
-            startCameraCapture()
-        } else {
-            Toast.makeText(context, "Нужно разрешение на камеру для сканирования", Toast.LENGTH_SHORT).show()
-        }
+        if (granted) startCameraCapture()
+        else Toast.makeText(context, "Нужно разрешение на камеру", Toast.LENGTH_SHORT).show()
     }
 
     fun launchBarcodeScanner() {
@@ -711,16 +762,14 @@ fun ProductEditorDialog(
     }
 
     LaunchedEffect(autoLaunchCamera) {
-        if (autoLaunchCamera) {
-            launchBarcodeScanner()
-        }
+        if (autoLaunchCamera) launchBarcodeScanner()
     }
 
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         uri?.let {
             val bmp = uriToBitmap(context, it)
             if (bmp != null) {
-                photoPath = aiService.saveBitmapToInternalStorage(bmp)
+                photoPath = parser.saveBitmapToInternalStorage(bmp)
             }
         }
     }
@@ -729,14 +778,27 @@ fun ProductEditorDialog(
         uri?.let {
             val bmp = uriToBitmap(context, it)
             if (bmp != null) {
-                isLoadingAi = true
+                isLoading = true
                 scope.launch {
-                    val parsed = aiService.parseStoreScreenshot(bmp, apiKey)
-                    isLoadingAi = false
+                    val parsed = parser.parseStoreScreenshot(bmp)
+                    isLoading = false
                     applyParsedData(parsed)
                 }
             }
         }
+    }
+
+    // Диалог масштабирования, обрезки и поворота изображения
+    if (showImageCropper && photoPath != null && File(photoPath!!).exists()) {
+        ImageCropperDialog(
+            imagePath = photoPath!!,
+            parser = parser,
+            onDismiss = { showImageCropper = false },
+            onImageSaved = { updatedPath ->
+                photoPath = updatedPath
+                showImageCropper = false
+            }
+        )
     }
 
     AlertDialog(
@@ -751,11 +813,11 @@ fun ProductEditorDialog(
                 Button(
                     onClick = { launchBarcodeScanner() },
                     modifier = Modifier.fillMaxWidth(),
-                    enabled = !isLoadingAi
+                    enabled = !isLoading
                 ) {
                     Icon(Icons.Default.QrCodeScanner, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Фото штрихкода / упаковки (Камера)")
+                    Text("Скан штрихкода камерой")
                 }
 
                 Spacer(Modifier.height(6.dp))
@@ -763,33 +825,69 @@ fun ProductEditorDialog(
                 OutlinedButton(
                     onClick = { screenshotParserLauncher.launch("image/*") },
                     modifier = Modifier.fillMaxWidth(),
-                    enabled = !isLoadingAi
+                    enabled = !isLoading
                 ) {
                     Icon(Icons.Default.DocumentScanner, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text("Скриншот Магнит / Пятёрочка")
                 }
 
-                if (isLoadingAi) {
+                if (isLoading) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
                 }
 
                 Spacer(Modifier.height(8.dp))
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                // Блок изображения продукта + кнопки выбора и редактирования (обрезка/поворот)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     if (photoPath != null && File(photoPath!!).exists()) {
                         AsyncImage(
                             model = File(photoPath!!),
-                            contentDescription = null,
-                            modifier = Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)),
+                            contentDescription = "Фото продукта",
+                            modifier = Modifier
+                                .size(68.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .border(1.dp, Color.LightGray, RoundedCornerShape(8.dp))
+                                .clickable { showImageCropper = true },
                             contentScale = ContentScale.Crop
                         )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(68.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFFEEEEEE)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Image, contentDescription = null, tint = Color.Gray)
+                        }
                     }
+
                     Spacer(Modifier.width(8.dp))
-                    TextButton(onClick = { photoPicker.launch("image/*") }) {
-                        Icon(Icons.Default.PhotoLibrary, contentDescription = null)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Фото из галереи")
+
+                    Column {
+                        TextButton(
+                            onClick = { photoPicker.launch("image/*") },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Выбрать фото", fontSize = 13.sp)
+                        }
+
+                        if (photoPath != null && File(photoPath!!).exists()) {
+                            TextButton(
+                                onClick = { showImageCropper = true },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Icon(Icons.Default.CropRotate, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Обрезать / Повернуть", fontSize = 13.sp)
+                            }
+                        }
                     }
                 }
 
@@ -863,25 +961,21 @@ fun ProductEditorDialog(
                     TextButton(
                         onClick = {
                             if (name.isNotBlank()) {
-                                isLoadingAi = true
-                                scope.launch {
-                                    extraNutrients = aiService.fetchMicronutrients(name, apiKey)
-                                    isLoadingAi = false
-                                }
+                                extraNutrients = parser.getMicronutrientsHint(name)
                             }
                         },
-                        enabled = !isLoadingAi && name.isNotBlank()
+                        enabled = name.isNotBlank()
                     ) {
                         Icon(Icons.Default.AutoAwesome, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
-                        Text("Найти")
+                        Text("Справка")
                     }
                 }
 
                 OutlinedTextField(
                     value = extraNutrients,
                     onValueChange = { extraNutrients = it },
-                    placeholder = { Text("Например: Соль 1.2г, Витамин C, Железо...") },
+                    placeholder = { Text("Соль, витамины, минералы...") },
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 3
                 )
@@ -924,13 +1018,10 @@ fun ProductEditorDialog(
 
 @Composable
 fun SettingsDialog(
-    currentApiKey: String,
-    onSaveKey: (String) -> Unit,
     vm: FoodViewModel,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    var keyInput by remember { mutableStateOf(currentApiKey) }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         uri?.let {
@@ -950,20 +1041,14 @@ fun SettingsDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Настройки ИИ и Google Таблиц") },
+        title = { Text("Синхронизация с Google Таблицами") },
         text = {
             Column {
-                Text("Gemini API Key (опционально — без ключа работает офлайн-режим):", fontSize = 12.sp)
-                OutlinedTextField(
-                    value = keyInput,
-                    onValueChange = { keyInput = it },
-                    placeholder = { Text("AIzaSy... или AQ...") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                Text(
+                    "Приложение работает полностью автономно без API-ключей. Вы можете выгрузить базу в CSV для правки в Google Таблицах и загрузить обратно:",
+                    fontSize = 13.sp
                 )
                 Spacer(Modifier.height(16.dp))
-                Text("Синхронизация базы через CSV (Google Таблицы):", fontSize = 12.sp)
-                Spacer(Modifier.height(4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = { exportLauncher.launch("food_database.csv") },
@@ -981,11 +1066,8 @@ fun SettingsDialog(
             }
         },
         confirmButton = {
-            Button(onClick = {
-                onSaveKey(keyInput)
-                onDismiss()
-            }) {
-                Text("Сохранить")
+            Button(onClick = onDismiss) {
+                Text("Закрыть")
             }
         }
     )
