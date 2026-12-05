@@ -1,5 +1,8 @@
 package com.example.foodtracker
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
@@ -34,6 +37,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
@@ -63,12 +68,12 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
     var showDatabaseSheet by remember { mutableStateOf(false) }
     var editingProduct by remember { mutableStateOf<Product?>(null) }
     var isCreatingNewProduct by remember { mutableStateOf(false) }
+    var startCameraImmediately by remember { mutableStateOf(false) }
     var addingToDiaryProduct by remember { mutableStateOf<Product?>(null) }
     var showSettingsDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
-            // ШАПКА: Сводка ккал и БЖУ за день
             Surface(
                 color = MaterialTheme.colorScheme.primaryContainer,
                 shadowElevation = 4.dp
@@ -112,7 +117,6 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
             }
         },
         floatingActionButton = {
-            // Кнопка + для открытия базы продуктов
             FloatingActionButton(
                 onClick = { showDatabaseSheet = true },
                 containerColor = MaterialTheme.colorScheme.primary
@@ -126,7 +130,6 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                 .padding(padding)
                 .fillMaxSize()
         ) {
-            // ПОИСКОВАЯ СТРОКА для быстрого поиска по базе прямо с главного экрана
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { vm.updateSearchQuery(it) },
@@ -146,7 +149,6 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                 shape = RoundedCornerShape(12.dp)
             )
 
-            // Если введена строка поиска — показываем быстрые результаты из базы (отсортированные по частоте)
             if (searchQuery.isNotEmpty()) {
                 Text(
                     "Результаты из базы (нажмите, чтобы съесть):",
@@ -164,7 +166,6 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                     }
                 }
             } else {
-                // Иначе показываем список съеденного за сегодня
                 Text(
                     "Съедено сегодня:",
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
@@ -189,7 +190,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
         }
     }
 
-    // МОДАЛЬНОЕ ОКНО: База продуктов (открывается по кнопке +)
+    // МОДАЛЬНОЕ ОКНО: База продуктов
     if (showDatabaseSheet) {
         ModalBottomSheet(
             onDismissRequest = { showDatabaseSheet = false },
@@ -204,12 +205,22 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("База продуктов", style = MaterialTheme.typography.titleLarge)
-                    Button(onClick = {
-                        isCreatingNewProduct = true
-                    }) {
-                        Icon(Icons.Default.Add, contentDescription = null)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Новый продукт")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // Быстрый запуск сканирования штрихкода камерой
+                        FilledTonalIconButton(onClick = {
+                            startCameraImmediately = true
+                            isCreatingNewProduct = true
+                        }) {
+                            Icon(Icons.Default.QrCodeScanner, contentDescription = "Сканировать штрихкод")
+                        }
+                        Button(onClick = {
+                            startCameraImmediately = false
+                            isCreatingNewProduct = true
+                        }) {
+                            Icon(Icons.Default.Add, contentDescription = null)
+                            Spacer(Modifier.width(4.dp))
+                            Text("Новый")
+                        }
                     }
                 }
 
@@ -239,7 +250,6 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
         }
     }
 
-    // ДИАЛОГ: Внесение съеденного количества (граммы или 1 порция)
     addingToDiaryProduct?.let { prod ->
         AddConsumptionDialog(
             product = prod,
@@ -252,20 +262,22 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
         )
     }
 
-    // ЭКРАН РЕДАКТИРОВАНИЯ / СОЗДАНИЯ КАРТОЧКИ ПРОДУКТА
     if (isCreatingNewProduct || editingProduct != null) {
         ProductEditorDialog(
             product = editingProduct,
             apiKey = apiKey,
             aiService = vm.aiService,
+            autoLaunchCamera = startCameraImmediately,
             onDismiss = {
                 isCreatingNewProduct = false
                 editingProduct = null
+                startCameraImmediately = false
             },
             onSave = { savedProd ->
                 vm.saveProduct(savedProd)
                 isCreatingNewProduct = false
                 editingProduct = null
+                startCameraImmediately = false
             },
             onDelete = editingProduct?.let { prod ->
                 {
@@ -276,7 +288,6 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
         )
     }
 
-    // ДИАЛОГ НАСТРОЕК (API ключ ИИ + Экспорт/Импорт CSV для Google Таблиц)
     if (showSettingsDialog) {
         SettingsDialog(
             currentApiKey = apiKey,
@@ -319,7 +330,6 @@ fun ProductRowItem(
                 .fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Фото продукта
             if (product.photoPath != null && File(product.photoPath).exists()) {
                 AsyncImage(
                     model = File(product.photoPath),
@@ -368,7 +378,6 @@ fun ProductRowItem(
                 }
             }
 
-            // Кнопка редактирования карточки
             IconButton(onClick = onEditClick) {
                 Icon(Icons.Default.Edit, contentDescription = "Редактировать карточку")
             }
@@ -443,7 +452,6 @@ fun AddConsumptionDialog(
                     singleLine = true
                 )
                 Spacer(Modifier.height(8.dp))
-                // Быстрая кнопка выбора 1 порции, если она задана в карточке
                 if (product.portionWeightGrams != null) {
                     AssistChip(
                         onClick = { gramsText = product.portionWeightGrams.toInt().toString() },
@@ -471,6 +479,7 @@ fun ProductEditorDialog(
     product: Product?,
     apiKey: String,
     aiService: AiService,
+    autoLaunchCamera: Boolean = false,
     onDismiss: () -> Unit,
     onSave: (Product) -> Unit,
     onDelete: (() -> Unit)?
@@ -488,12 +497,76 @@ fun ProductEditorDialog(
     var photoPath by remember { mutableStateOf(product?.photoPath) }
     var isLoadingAi by remember { mutableStateOf(false) }
 
-    // Динамический пересчет калорийности порции из показателей на 100 г
     val k100Val = kcal100.replace(",", ".").toFloatOrNull() ?: 0f
     val pGramsVal = portionGrams.replace(",", ".").toFloatOrNull()
     val calculatedPortionKcal = if (pGramsVal != null && pGramsVal > 0) (k100Val * pGramsVal) / 100f else null
 
-    // Лаунчер выбора обычного фото продукта
+    // Временный файл для снимка с камеры
+    var tempCameraUri by remember { mutableStateOf<Uri?>(null) }
+
+    fun applyParsedData(parsed: ParsedProductData?) {
+        if (parsed != null) {
+            name = parsed.name
+            kcal100 = parsed.kcal.toString()
+            prot100 = parsed.protein.toString()
+            fat100 = parsed.fat.toString()
+            carbs100 = parsed.carbs.toString()
+            if (parsed.weightGrams != null) portionGrams = parsed.weightGrams.toString()
+            if (parsed.photoPath != null) photoPath = parsed.photoPath
+            if (parsed.extraNutrients.isNotBlank()) extraNutrients = parsed.extraNutrients
+            Toast.makeText(context, "Товар распознан!", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(context, "Не удалось распознать. Проверьте API-ключ.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    // Лаунчер системной камеры для фото штрихкода / упаковки
+    val takePictureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+        if (success && tempCameraUri != null) {
+            val bmp = uriToBitmap(context, tempCameraUri!!)
+            if (bmp != null) {
+                isLoadingAi = true
+                scope.launch {
+                    val parsed = aiService.parseBarcodeOrPackagePhoto(bmp, apiKey)
+                    isLoadingAi = false
+                    applyParsedData(parsed)
+                }
+            }
+        }
+    }
+
+    fun startCameraCapture() {
+        val photoFile = File(context.cacheDir, "cam_${System.currentTimeMillis()}.jpg")
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", photoFile)
+        tempCameraUri = uri
+        takePictureLauncher.launch(uri)
+    }
+
+    // Запрос разрешения на камеру
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            startCameraCapture()
+        } else {
+            Toast.makeText(context, "Нужно разрешение на камеру для сканирования", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun launchBarcodeScanner() {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            startCameraCapture()
+        } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    // Если нажали кнопку быстрого сканера в базе — открываем камеру сразу
+    LaunchedEffect(autoLaunchCamera) {
+        if (autoLaunchCamera) {
+            launchBarcodeScanner()
+        }
+    }
+
+    // Лаунчер выбора обычного фото продукта из галереи
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         uri?.let {
             val bmp = uriToBitmap(context, it)
@@ -512,18 +585,7 @@ fun ProductEditorDialog(
                 scope.launch {
                     val parsed = aiService.parseStoreScreenshot(bmp, apiKey)
                     isLoadingAi = false
-                    if (parsed != null) {
-                        name = parsed.name
-                        kcal100 = parsed.kcal.toString()
-                        prot100 = parsed.protein.toString()
-                        fat100 = parsed.fat.toString()
-                        carbs100 = parsed.carbs.toString()
-                        if (parsed.weightGrams != null) portionGrams = parsed.weightGrams.toString()
-                        if (parsed.photoPath != null) photoPath = parsed.photoPath
-                        Toast.makeText(context, "Данные и фото успешно извлечены!", Toast.LENGTH_SHORT).show()
-                    } else {
-                        Toast.makeText(context, "Не удалось распознать. Проверьте API-ключ в настройках.", Toast.LENGTH_LONG).show()
-                    }
+                    applyParsedData(parsed)
                 }
             }
         }
@@ -538,7 +600,20 @@ fun ProductEditorDialog(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
             ) {
-                // Кнопка распознавания скриншота Магнит / Пятёрочка
+                // Кнопка 1: Камера (Штрихкод / Упаковка)
+                Button(
+                    onClick = { launchBarcodeScanner() },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !isLoadingAi
+                ) {
+                    Icon(Icons.Default.QrCodeScanner, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Фото штрихкода / упаковки (Камера)")
+                }
+
+                Spacer(Modifier.height(6.dp))
+
+                // Кнопка 2: Скриншот Магнит / Пятёрочка
                 OutlinedButton(
                     onClick = { screenshotParserLauncher.launch("image/*") },
                     modifier = Modifier.fillMaxWidth(),
@@ -546,7 +621,7 @@ fun ProductEditorDialog(
                 ) {
                     Icon(Icons.Default.DocumentScanner, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Загрузить скриншот Магнит / Пятёрочка")
+                    Text("Скриншот Магнит / Пятёрочка")
                 }
 
                 if (isLoadingAi) {
@@ -555,7 +630,6 @@ fun ProductEditorDialog(
 
                 Spacer(Modifier.height(8.dp))
 
-                // Превью и загрузка фото вручную
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (photoPath != null && File(photoPath!!).exists()) {
                         AsyncImage(
@@ -567,9 +641,9 @@ fun ProductEditorDialog(
                     }
                     Spacer(Modifier.width(8.dp))
                     TextButton(onClick = { photoPicker.launch("image/*") }) {
-                        Icon(Icons.Default.PhotoCamera, contentDescription = null)
+                        Icon(Icons.Default.PhotoLibrary, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
-                        Text("Выбрать фото")
+                        Text("Фото из галереи")
                     }
                 }
 
@@ -616,7 +690,6 @@ fun ProductEditorDialog(
 
                 Spacer(Modifier.height(8.dp))
 
-                // Опциональный ввод веса порции (упаковки) и автоматический пересчет
                 OutlinedTextField(
                     value = portionGrams,
                     onValueChange = { portionGrams = it },
@@ -635,7 +708,6 @@ fun ProductEditorDialog(
 
                 Spacer(Modifier.height(12.dp))
 
-                // Блок ИИ для поиска соли, витаминов и минералов
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -735,7 +807,7 @@ fun SettingsDialog(
         title = { Text("Настройки ИИ и Google Таблиц") },
         text = {
             Column {
-                Text("Gemini API Key (для парсинга скриншотов Магнит/Пятёрочка и витаминов):", fontSize = 12.sp)
+                Text("Gemini API Key (для сканера штрихкодов, скриншотов и витаминов):", fontSize = 12.sp)
                 OutlinedTextField(
                     value = keyInput,
                     onValueChange = { keyInput = it },
@@ -773,9 +845,9 @@ fun SettingsDialog(
     )
 }
 
-fun uriToBitmap(context: android.content.Context, uri: Uri): Bitmap? {
+fun uriToBitmap(context: Context, uri: Uri): Bitmap? {
     return try {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val raw = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val source = ImageDecoder.createSource(context.contentResolver, uri)
             ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
                 decoder.isMutableRequired = true
@@ -783,6 +855,14 @@ fun uriToBitmap(context: android.content.Context, uri: Uri): Bitmap? {
         } else {
             @Suppress("DEPRECATION")
             MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
+        }
+        // Сжимаем слишком большие фото с камеры (например 12 МП) до 1600px по длинной стороне для быстрой отправки в ИИ
+        val maxDim = 1600
+        if (raw.width > maxDim || raw.height > maxDim) {
+            val scale = maxDim.toFloat() / maxOf(raw.width, raw.height)
+            Bitmap.createScaledBitmap(raw, (raw.width * scale).toInt(), (raw.height * scale).toInt(), true)
+        } else {
+            raw
         }
     } catch (e: Exception) {
         null

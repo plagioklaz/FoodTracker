@@ -16,12 +16,12 @@ data class ParsedProductData(
     val fat: Float,
     val carbs: Float,
     val weightGrams: Float?,
-    val photoPath: String?
+    val photoPath: String?,
+    val extraNutrients: String = ""
 )
 
 class AiService(private val context: Context) {
 
-    // Вставьте свой бесплатный API-ключ из Google AI Studio (google.com)
     private fun getModel(apiKey: String) = GenerativeModel(
         modelName = "gemini-2.5-flash",
         apiKey = apiKey
@@ -53,34 +53,83 @@ class AiService(private val context: Context) {
                     text(prompt)
                 }
             )
-
-            val rawJson = response.text?.replace("```json", "")?.replace("```", "")?.trim() ?: return null
-            val json = JSONObject(rawJson)
-
-            var savedPhotoPath: String? = null
-            if (json.has("box_2d") && !json.isNull("box_2d")) {
-                val box = json.getJSONArray("box_2d")
-                if (box.length() == 4) {
-                    savedPhotoPath = cropAndSaveImage(
-                        bitmap,
-                        box.getInt(0), box.getInt(1), box.getInt(2), box.getInt(3)
-                    )
-                }
-            }
-
-            ParsedProductData(
-                name = json.optString("name", "Неизвестный продукт"),
-                kcal = json.optDouble("kcal", 0.0).toFloat(),
-                protein = json.optDouble("protein", 0.0).toFloat(),
-                fat = json.optDouble("fat", 0.0).toFloat(),
-                carbs = json.optDouble("carbs", 0.0).toFloat(),
-                weightGrams = if (json.isNull("weightGrams")) null else json.optDouble("weightGrams").toFloat(),
-                photoPath = savedPhotoPath
-            )
+            parseAiJsonResponse(response.text, bitmap)
         } catch (e: Exception) {
             e.printStackTrace()
             null
         }
+    }
+
+    /**
+     * Распознавание продукта по фото с камеры (по штрихкоду и/или этикетке упаковки)
+     */
+    suspend fun parseBarcodeOrPackagePhoto(bitmap: Bitmap, apiKey: String): ParsedProductData? {
+        if (apiKey.isBlank()) return null
+        return try {
+            val prompt = """
+                На этом фото с камеры смартфона изображен продукт питания и/или его штрихкод (EAN-13 / EAN-8 / UPC) и этикетка.
+                1. Считай цифры штрихкода, если он виден, и определи точный товар (бренд, название, вкус).
+                2. Если на фото видна таблица пищевой ценности — возьми КБЖУ с неё; если не видна — определи точные средние значения КБЖУ на 100 г для этого конкретного товара по штрихкоду и названию.
+                3. Определи вес упаковки в граммах, если он указан.
+                4. Укажи краткую сводку по соли, витаминам и минералам на 100г в поле extraNutrients.
+                5. Если на фото виден сам товар/упаковка, укажи его координаты в box_2d, чтобы вырезать фото для карточки.
+
+                Верни ТОЛЬКО валидный JSON без markdown-обертки:
+                {
+                  "barcode": "считанный штрихкод или пустая строка",
+                  "name": "точное название продукта (и штрихкод в скобках, если считан)",
+                  "kcal": число (ккал на 100г),
+                  "protein": число (белки на 100г),
+                  "fat": число (жиры на 100г),
+                  "carbs": число (углеводы на 100г),
+                  "weightGrams": число или null,
+                  "extraNutrients": "соль, витамины, минералы кратко",
+                  "box_2d": [ymin, xmin, ymax, xmax] или null
+                }
+            """.trimIndent()
+
+            val response = getModel(apiKey).generateContent(
+                content {
+                    image(bitmap)
+                    text(prompt)
+                }
+            )
+            parseAiJsonResponse(response.text, bitmap)
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
+
+    private fun parseAiJsonResponse(rawText: String?, sourceBitmap: Bitmap): ParsedProductData? {
+        val rawJson = rawText?.replace("```json", "")?.replace("```", "")?.trim() ?: return null
+        val json = JSONObject(rawJson)
+
+        var savedPhotoPath: String? = null
+        if (json.has("box_2d") && !json.isNull("box_2d")) {
+            val box = json.getJSONArray("box_2d")
+            if (box.length() == 4) {
+                savedPhotoPath = cropAndSaveImage(
+                    sourceBitmap,
+                    box.getInt(0), box.getInt(1), box.getInt(2), box.getInt(3)
+                )
+            }
+        }
+        // Если ИИ не выделил рамку, сохраняем само фото с камеры целиком
+        if (savedPhotoPath == null) {
+            savedPhotoPath = saveBitmapToInternalStorage(sourceBitmap)
+        }
+
+        return ParsedProductData(
+            name = json.optString("name", "Неизвестный продукт"),
+            kcal = json.optDouble("kcal", 0.0).toFloat(),
+            protein = json.optDouble("protein", 0.0).toFloat(),
+            fat = json.optDouble("fat", 0.0).toFloat(),
+            carbs = json.optDouble("carbs", 0.0).toFloat(),
+            weightGrams = if (json.isNull("weightGrams")) null else json.optDouble("weightGrams").toFloat(),
+            photoPath = savedPhotoPath,
+            extraNutrients = json.optString("extraNutrients", "")
+        )
     }
 
     /**
