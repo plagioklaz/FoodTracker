@@ -263,26 +263,8 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize()
-                .padding(top = 6.dp)
+                .padding(top = 4.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Рацион за $formattedDateLabel:", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                if (!isToday(selectedDateMillis)) {
-                    TextButton(
-                        onClick = { vm.selectDate(System.currentTimeMillis()) },
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                        modifier = Modifier.height(28.dp)
-                    ) {
-                        Text("В сегодня", fontSize = 12.sp)
-                    }
-                }
-            }
 
             if (diary.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -565,54 +547,67 @@ fun DiaryRowItem(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 3.dp)
+            .padding(horizontal = 10.dp, vertical = 2.dp)
             .clickable { onEditGrams() },
         elevation = CardDefaults.cardElevation(1.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(IntrinsicSize.Min),
+                .height(52.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Фото во всю высоту карточки записи
-            FullHeightThumbnail(item.product.photoPath, item.product.name)
+            if (item.product.photoPath != null && File(item.product.photoPath).exists()) {
+                AsyncImage(
+                    model = File(item.product.photoPath),
+                    contentDescription = item.product.name,
+                    modifier = Modifier
+                        .size(52.dp),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(52.dp)
+                        .background(Color(0xFFE0E0E0)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Default.Fastfood, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                }
+            }
 
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                verticalArrangement = Arrangement.Center
             ) {
                 Text(
                     item.product.name,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    lineHeight = 17.sp
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = String.format(Locale.US, "%.0f г  •  %.0f ккал", item.entry.gramsConsumed, kcal),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.primary
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = String.format(
                         Locale.US,
-                        "Б: %.1f  Ж: %.1f  У: %.1f",
+                        "%.0fг • %.0f ккал (Б:%.1f Ж:%.1f У:%.1f)",
+                        item.entry.gramsConsumed,
+                        kcal,
                         item.product.proteinPer100 * ratio,
                         item.product.fatPer100 * ratio,
                         item.product.carbsPer100 * ratio
                     ),
                     fontSize = 11.sp,
-                    color = Color.Gray
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
-            IconButton(onClick = onDelete, modifier = Modifier.padding(end = 2.dp)) {
-                Icon(Icons.Default.Delete, contentDescription = "Удалить", tint = Color(0xFFD32F2F), modifier = Modifier.size(20.dp))
+            IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Default.Delete, contentDescription = "Удалить", tint = Color(0xFFD32F2F), modifier = Modifier.size(18.dp))
             }
         }
     }
