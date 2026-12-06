@@ -809,19 +809,23 @@ fun ProductEditorDialog(
     }
 
     var photoPath by remember { mutableStateOf(prefilledData?.photoPath ?: product?.photoPath) }
-    var isLoading by remember { mutableStateOf(false) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+    var scanResultAlert by remember { mutableStateOf<String?>(null) }
     var showImageCropper by remember { mutableStateOf(false) }
+    val isLoading = statusMessage != null
 
     val k100Val = kcal100.replace(",", ".").toFloatOrNull() ?: 0f
     val pGramsVal = portionGrams.replace(",", ".").toFloatOrNull()
     val calculatedPortionKcal = if (pGramsVal != null && pGramsVal > 0) (k100Val * pGramsVal) / 100f else null
 
-    fun applyParsedData(parsed: ParsedProductData) {
-        name = parsed.name
+    fun applyParsedData(parsed: ParsedProductData, isLabelOnly: Boolean = false) {
+        if (!isLabelOnly && parsed.name.isNotBlank()) {
+            name = parsed.name
+        }
         if (parsed.kcal > 0f) kcal100 = parsed.kcal.toString()
         if (parsed.protein > 0f) prot100 = parsed.protein.toString()
-        if (parsed.fat >= 0f) fat100 = parsed.fat.toString()
-        if (parsed.carbs >= 0f) carbs100 = parsed.carbs.toString()
+        if (parsed.fat > 0f || parsed.kcal > 0f) fat100 = parsed.fat.toString()
+        if (parsed.carbs > 0f || parsed.kcal > 0f) carbs100 = parsed.carbs.toString()
         if (parsed.fiber > 0f) fiber100 = parsed.fiber.toString()
         if (parsed.weightGrams != null) portionGrams = parsed.weightGrams.toString()
         if (parsed.photoPath != null) photoPath = parsed.photoPath
@@ -829,25 +833,77 @@ fun ProductEditorDialog(
             nutrientsList.clear()
             nutrientsList.addAll(parsed.nutrients)
         }
-        Toast.makeText(context, "Данные извлечены!", Toast.LENGTH_SHORT).show()
+    }
+
+    var labelCameraUri by remember { mutableStateOf<Uri?>(null) }
+
+    val takeLabelPictureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+        if (success && labelCameraUri != null) {
+            uriToBitmap(context, labelCameraUri!!)?.let { bmp ->
+                statusMessage = "Распознавание состава и КБЖУ с этикетки (OCR)..."
+                scope.launch {
+                    val parsed = parser.parsePackageLabelPhoto(bmp)
+                    statusMessage = null
+                    applyParsedData(parsed, isLabelOnly = true)
+                    if (parsed.kcal == 0f && parsed.nutrients.isEmpty()) {
+                        scanResultAlert = "Не удалось прочитать цифры КБЖУ с фото. Попробуйте снять текст состава и пищевой ценности крупнее при хорошем освещении."
+                    } else {
+                        Toast.makeText(context, "Состав и КБЖУ с этикетки распознаны!", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+    }
+
+    fun startLabelCamera() {
+        val photoFile = File(context.cacheDir, "label_${System.currentTimeMillis()}.jpg")
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", photoFile)
+        labelCameraUri = uri
+        takeLabelPictureLauncher.launch(uri)
+    }
+
+    val labelPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startLabelCamera()
+        else scanResultAlert = "Для съёмки этикетки нужно разрешение на использование камеры."
+    }
+
+    fun launchLabelScanner() {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            startLabelCamera()
+        } else {
+            labelPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
     }
 
     fun launchBarcodeScanner() {
+        statusMessage = "Запуск сканера штрихкодов..."
         val scanner = GmsBarcodeScanning.getClient(context)
         scanner.startScan()
             .addOnSuccessListener { barcode ->
                 val codeValue = barcode.rawValue
                 if (!codeValue.isNullOrBlank()) {
-                    isLoading = true
+                    statusMessage = "Штрихкод $codeValue считан. Поиск в базах..."
                     scope.launch {
                         val parsed = parser.lookupBarcode(codeValue)
-                        isLoading = false
+                        statusMessage = null
                         applyParsedData(parsed)
+                        if (parsed.kcal == 0f && parsed.protein == 0f) {
+                            scanResultAlert = "Штрихкод $codeValue успешно считан, но товар не найден в открытых базах.\n\nВы можете нажать «Этикетка» и сфотографировать состав и КБЖУ прямо с упаковки."
+                        } else {
+                            Toast.makeText(context, "Товар найден по штрихкоду!", Toast.LENGTH_SHORT).show()
+                        }
                     }
+                } else {
+                    statusMessage = null
+                    scanResultAlert = "Штрихкод не распознан. Попробуйте навести камеру ближе."
                 }
             }
+            .addOnCanceledListener {
+                statusMessage = null
+            }
             .addOnFailureListener { e ->
-                Toast.makeText(context, "Сканер: ${e.localizedMessage ?: "отменено"}", Toast.LENGTH_SHORT).show()
+                statusMessage = null
+                scanResultAlert = "Модуль сканера Google Play Services ещё загружается или недоступен (${e.localizedMessage ?: "ошибка"}).\n\nПопробуйте через 10 секунд или используйте кнопку «Этикетка» для фото упаковки."
             }
     }
 
@@ -860,14 +916,41 @@ fun ProductEditorDialog(
     val screenshotParserLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         uri?.let {
             uriToBitmap(context, it)?.let { bmp ->
-                isLoading = true
+                statusMessage = "Распознавание скриншота (Tesseract OCR)..."
                 scope.launch {
                     val parsed = parser.parseStoreScreenshot(bmp)
-                    isLoading = false
+                    statusMessage = null
                     applyParsedData(parsed)
+                    Toast.makeText(context, "Данные со скриншота извлечены!", Toast.LENGTH_SHORT).show()
                 }
             }
         }
+    }
+
+    statusMessage?.let { msg ->
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Обработка", fontSize = 17.sp) },
+            text = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(modifier = Modifier.size(32.dp), strokeWidth = 3.dp)
+                    Spacer(Modifier.width(14.dp))
+                    Text(msg, fontSize = 14.sp)
+                }
+            },
+            confirmButton = {}
+        )
+    }
+
+    scanResultAlert?.let { alertMsg ->
+        AlertDialog(
+            onDismissRequest = { scanResultAlert = null },
+            title = { Text("Результат сканирования", fontSize = 17.sp) },
+            text = { Text(alertMsg, fontSize = 14.sp) },
+            confirmButton = {
+                Button(onClick = { scanResultAlert = null }) { Text("Понятно") }
+            }
+        )
     }
 
     if (showImageCropper && photoPath != null && File(photoPath!!).exists()) {
@@ -920,27 +1003,38 @@ fun ProductEditorDialog(
                 )
                 Spacer(Modifier.height(8.dp))
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                     Button(
                         onClick = { launchBarcodeScanner() },
                         modifier = Modifier.weight(1f),
                         enabled = !isLoading,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
                     ) {
-                        Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Штрихкод", fontSize = 13.sp, maxLines = 1)
+                        Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("Штрихкод", fontSize = 12.sp, maxLines = 1)
+                    }
+
+                    FilledTonalButton(
+                        onClick = { launchLabelScanner() },
+                        modifier = Modifier.weight(1f),
+                        enabled = !isLoading,
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("Этикетка", fontSize = 12.sp, maxLines = 1)
                     }
 
                     OutlinedButton(
                         onClick = { screenshotParserLauncher.launch("image/*") },
                         modifier = Modifier.weight(1f),
                         enabled = !isLoading,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
                     ) {
-                        Icon(Icons.Default.DocumentScanner, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Скрин Магнит", fontSize = 13.sp, maxLines = 1)
+                        Icon(Icons.Default.DocumentScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("Скрин", fontSize = 12.sp, maxLines = 1)
                     }
                 }
 

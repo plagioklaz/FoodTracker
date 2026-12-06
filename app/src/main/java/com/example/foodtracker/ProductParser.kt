@@ -152,6 +152,56 @@ class ProductParser(private val context: Context) {
         )
     }
 
+    // Распознавание сплошного текста Состава и КБЖУ одной строкой с фото этикетки упаковки (Tesseract OCR)
+    suspend fun parsePackageLabelPhoto(bitmap: Bitmap): ParsedProductData = withContext(Dispatchers.Default) {
+        val dataPath = ensureTessData()
+        val tess = TessBaseAPI()
+        val fullText = try {
+            if (tess.init(dataPath, "rus")) {
+                tess.setImage(bitmap)
+                tess.utF8Text ?: ""
+            } else ""
+        } catch (_: Exception) { "" } finally { tess.recycle() }
+
+        val cleanText = fullText
+            .replace(Regex("-\\s*\\n\\s*"), "")
+            .replace("\n", " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+        val kcal = extractNumberRegex(cleanText, "(?:энергетическая ценность|калорийность|ккал)[\\s:.,—–-]*(\\d+[.,]?\\d*)")
+            ?: extractNumberRegex(cleanText, "(\\d+[.,]?\\d*)\\s*(?:ккал|kcal)") ?: 0f
+        val protein = extractNumberRegex(cleanText, "белк[иаов]*[\\s:.,—–-]*(\\d+[.,]?\\d*)\\s*(?:г|гр|g)?") ?: 0f
+        val fat = extractNumberRegex(cleanText, "жир[ыаов]*[\\s:.,—–-]*(\\d+[.,]?\\d*)\\s*(?:г|гр|g)?") ?: 0f
+        val carbs = extractNumberRegex(cleanText, "углевод[ыаов]*[\\s:.,—–-]*(\\d+[.,]?\\d*)\\s*(?:г|гр|g)?") ?: 0f
+        val weight = extractNumberRegex(cleanText, "(?:масса нетто|масса|вес|объем|объём)[\\s:.,—–-]*(\\d+[.,]?\\d*)\\s*(?:г|гр|мл)")
+
+        val compMatcher = Pattern.compile(
+            "состав[\\s:.,—–-]+(.+?)(?=(?:пищевая ценность|энергетическая ценность|условия хранения|срок годности|изготовитель|$))",
+            Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE
+        ).matcher(cleanText)
+        val compositionText = if (compMatcher.find()) compMatcher.group(1)?.take(500)?.trim() ?: "" else ""
+
+        val fiber = extractNumberRegex(cleanText, "(?:пищевые волокна|клетчатка)[\\s:.,—–-]*(\\d+[.,]?\\d*)\\s*(?:г|гр|g)?")
+            ?: calculateRecipeFiber("", compositionText)
+
+        val parsedNutrients = parseNutrientsFromText(cleanText).ifEmpty {
+            calculateRecipeNutrients("", compositionText)
+        }
+
+        ParsedProductData(
+            name = "",
+            kcal = kcal,
+            protein = protein,
+            fat = fat,
+            carbs = carbs,
+            fiber = fiber,
+            weightGrams = weight,
+            photoPath = null,
+            nutrients = parsedNutrients
+        )
+    }
+
     suspend fun lookupBarcode(code: String): ParsedProductData = withContext(Dispatchers.IO) {
         try {
             val offUrl = "https://" + "world.openfoodfacts.org/api/v0/product/$code.json"
