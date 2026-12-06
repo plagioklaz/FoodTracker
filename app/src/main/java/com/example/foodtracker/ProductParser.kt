@@ -188,7 +188,8 @@ class ProductParser(private val context: Context) {
         // Крупы, мука, бобовые
         listOf("мука овсян", "овсян", "геркулес") to RawProfile(salt = 0.01f, ca = 52f, fe = 3.6f, mg = 129f, k = 362f, p = 361f, vitB1 = 0.49f, vitB2 = 0.11f, vitE = 1.5f),
         listOf("мука пшенич", "мука в/с", "мука высшего", "макарон", "спагетти", "лапша") to RawProfile(salt = 0.01f, ca = 18f, fe = 1.2f, mg = 16f, k = 122f, p = 86f, vitB1 = 0.17f, vitB2 = 0.04f, vitE = 0.5f),
-        listOf("мука ржан", "ржан") to RawProfile(salt = 0.01f, ca = 34f, fe = 2.7f, mg = 60f, k = 270f, p = 180f, vitB1 = 0.25f, vitB2 = 0.10f),
+        listOf("цельнозерн", "отруб", "зернов") to RawProfile(salt = 0.01f, ca = 38f, fe = 3.6f, mg = 115f, k = 360f, p = 320f, vitB1 = 0.45f, vitB2 = 0.15f, vitB6 = 0.34f, vitE = 1.2f),
+        listOf("мука ржан", "ржан") to RawProfile(salt = 0.01f, ca = 34f, fe = 2.7f, mg = 60f, k = 270f, p = 180f, vitB1 = 0.25f, vitB2 = 0.10f, vitB6 = 0.26f),
         listOf("греч") to RawProfile(salt = 0.01f, ca = 20f, fe = 6.7f, mg = 200f, k = 380f, p = 298f, vitB1 = 0.43f, vitB2 = 0.20f, vitB6 = 0.4f),
         listOf("пшен") to RawProfile(salt = 0.01f, ca = 27f, fe = 2.7f, mg = 83f, k = 211f, p = 233f, vitB1 = 0.42f, vitB2 = 0.04f, vitB6 = 0.52f),
         listOf("рис") to RawProfile(salt = 0.01f, ca = 10f, fe = 1.0f, mg = 35f, k = 100f, p = 115f, vitB1 = 0.08f),
@@ -210,7 +211,14 @@ class ProductParser(private val context: Context) {
         // Овощи, зелень, грибы, оливки
         listOf("оливк", "маслин") to RawProfile(salt = 2.1f, ca = 88f, fe = 3.3f, mg = 4f, k = 8f, p = 3f, vitE = 1.65f),
         listOf("картоф") to RawProfile(salt = 0.02f, ca = 10f, fe = 0.9f, mg = 23f, k = 568f, p = 58f, vitC = 14f, vitB6 = 0.3f),
-        listOf("капуст", "брокколи", "цветн") to RawProfile(salt = 0.03f, ca = 48f, fe = 0.6f, mg = 16f, k = 185f, p = 31f, vitC = 35f),
+        listOf("брокколи") to RawProfile(salt = 0.08f, ca = 47f, fe = 0.7f, mg = 21f, k = 316f, p = 66f, vitC = 89f, vitB1 = 0.07f, vitB2 = 0.12f, vitB6 = 0.18f, vitE = 0.8f),
+        listOf("цветн") to RawProfile(salt = 0.07f, ca = 22f, fe = 0.4f, mg = 15f, k = 299f, p = 44f, vitC = 48f, vitB6 = 0.18f),
+        listOf("пекинск") to RawProfile(salt = 0.02f, ca = 77f, fe = 0.3f, mg = 13f, k = 238f, p = 29f, vitC = 27f),
+        listOf("капуст") to RawProfile(salt = 0.03f, ca = 48f, fe = 0.6f, mg = 16f, k = 185f, p = 31f, vitC = 35f),
+        listOf("шпинат") to RawProfile(salt = 0.20f, ca = 99f, fe = 2.7f, mg = 79f, k = 558f, p = 49f, vitC = 28f, vitB2 = 0.19f, vitB6 = 0.20f, vitE = 2.0f),
+        listOf("руккол", "укроп", "петруш", "кинз", "зелен") to RawProfile(salt = 0.07f, ca = 160f, fe = 1.5f, mg = 47f, k = 369f, p = 52f, vitC = 15f, vitB2 = 0.09f),
+        listOf("фриллис", "фрилис", "батавия", "латук") to RawProfile(salt = 0.07f, ca = 36f, fe = 0.9f, mg = 13f, k = 200f, p = 29f, vitC = 9.2f, vitB1 = 0.07f, vitB2 = 0.08f, vitB6 = 0.09f, vitE = 0.22f),
+        listOf("айсберг", "салат") to RawProfile(salt = 0.03f, ca = 18f, fe = 0.4f, mg = 7f, k = 141f, p = 20f, vitC = 2.8f, vitB1 = 0.04f, vitB2 = 0.03f, vitB6 = 0.04f, vitE = 0.18f),
         listOf("морков") to RawProfile(salt = 0.08f, ca = 27f, fe = 0.7f, mg = 38f, k = 200f, p = 55f, vitC = 5f),
         listOf("свекл", "свёкл") to RawProfile(salt = 0.12f, ca = 37f, fe = 1.4f, mg = 22f, k = 288f, p = 43f, vitC = 10f),
         listOf("томат", "помидор") to RawProfile(salt = 0.01f, ca = 14f, fe = 0.9f, mg = 20f, k = 290f, p = 26f, vitC = 20f),
@@ -246,8 +254,16 @@ class ProductParser(private val context: Context) {
                 listOf("мука пшенич" to 0.32f, "мука овсян" to 0.26f, "сахар" to 0.22f, "масло растит" to 0.14f, "соль" to 0.006f)
             l.contains("печенье") || l.contains("пряник") || l.contains("вафл") || l.contains("крекер") ->
                 listOf("мука пшенич" to 0.55f, "сахар" to 0.22f, "масло растит" to 0.15f, "яйц" to 0.04f, "соль" to 0.006f)
-            l.contains("хлеб") || l.contains("батон") || l.contains("булоч") ->
-                listOf("мука пшенич" to 0.62f, "вода" to 0.32f, "масло растит" to 0.02f, "сахар" to 0.02f, "соль" to 0.011f)
+            (l.contains("хлеб") && (l.contains("черн") || l.contains("чёрн") || l.contains("ржан") || l.contains("бородин") || l.contains("дарниц") || l.contains("столичн"))) ->
+                listOf("мука ржан" to 0.45f, "мука пшенич" to 0.18f, "вода" to 0.34f, "соль" to 0.012f)
+            (l.contains("хлеб") && (l.contains("зерн") || l.contains("отруб") || l.contains("цельноз") || l.contains("мультиз"))) ->
+                listOf("цельнозерн" to 0.55f, "мука пшенич" to 0.10f, "вода" to 0.32f, "масло растит" to 0.02f, "соль" to 0.011f)
+            l.contains("лаваш") || l.contains("тортиль") || l.contains("пита") ->
+                listOf("мука пшенич" to 0.68f, "вода" to 0.30f, "соль" to 0.010f)
+            l.contains("круассан") || l.contains("слойк") || l.contains("булоч") || l.contains("сдоб") || l.contains("бриош") ->
+                listOf("мука пшенич" to 0.52f, "масло сливоч" to 0.18f, "молок" to 0.12f, "сахар" to 0.10f, "яйц" to 0.06f, "соль" to 0.009f)
+            l.contains("хлеб") || l.contains("батон") || l.contains("чиабатт") || l.contains("багет") ->
+                listOf("мука пшенич" to 0.62f, "вода" to 0.32f, "масло растит" to 0.025f, "сахар" to 0.02f, "соль" to 0.011f)
             l.contains("сырник") || (l.contains("запеканк") && l.contains("творож")) ->
                 listOf("творог" to 0.74f, "мука пшенич" to 0.10f, "яйц" to 0.08f, "сахар" to 0.07f, "соль" to 0.003f)
             l.contains("пельмен") || l.contains("мант") || l.contains("хинкал") ->
