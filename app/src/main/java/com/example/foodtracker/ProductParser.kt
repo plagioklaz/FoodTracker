@@ -152,7 +152,7 @@ class ProductParser(private val context: Context) {
         )
     }
 
-    // Распознавание сплошного текста Состава и КБЖУ одной строкой с фото этикетки упаковки (Tesseract OCR)
+    // Распознавание сплошного текста Состава, КБЖУ и названия с обрезанного фото этикетки (Tesseract OCR)
     suspend fun parsePackageLabelPhoto(bitmap: Bitmap): ParsedProductData = withContext(Dispatchers.Default) {
         val dataPath = ensureTessData()
         val tess = TessBaseAPI()
@@ -163,40 +163,61 @@ class ProductParser(private val context: Context) {
             } else ""
         } catch (_: Exception) { "" } finally { tess.recycle() }
 
+        val lines = fullText.lines().map { it.trim() }.filter { it.length > 2 }
+
+        // Пытаемся найти название продукта на этикетке (строка с кавычками или крупный заголовок перед Пищевой ценностью)
+        val foodKeywords = listOf("филе", "грудк", "мясо", "фарш", "творог", "сыр", "молок", "кефир", "хлеб", "батон", "печенье", "крупа", "макарон", "рыб", "колбас", "сосиск", "йогурт", "масло")
+        val stopWords = listOf("адрес", "производств", "изготовител", "условия", "хранен", "пищевая", "энергетическая", "состав", "годен", "дата", "масса", "россия", "республика", "шоссе", "улица")
+        val guessedTitle = lines.firstOrNull { line ->
+            val l = line.lowercase()
+            stopWords.none { l.contains(it) } &&
+            (line.contains("«") || line.contains("\"") || foodKeywords.any { l.contains(it) }) &&
+            line.count { it.isLetter() } >= 5
+        } ?: ""
+
+        // Склеиваем переносы строк и убираем длинные цифровые коды (штрихкоды, ТУ, ГОСТ), чтобы не путать их с КБЖУ
         val cleanText = fullText
             .replace(Regex("-\\s*\\n\\s*"), "")
             .replace("\n", " ")
+            .replace(Regex("\\b\\d{5,}\\b"), " ")
             .replace(Regex("\\s+"), " ")
             .trim()
 
         val kcal = extractNumberRegex(cleanText, "(?:энергетическая ценность|калорийность|ккал)[\\s:.,—–-]*(\\d+[.,]?\\d*)")
             ?: extractNumberRegex(cleanText, "(\\d+[.,]?\\d*)\\s*(?:ккал|kcal)") ?: 0f
-        val protein = extractNumberRegex(cleanText, "белк[иаов]*[\\s:.,—–-]*(\\d+[.,]?\\d*)\\s*(?:г|гр|g)?") ?: 0f
+        val protein = extractNumberRegex(cleanText, "бел[о]?к[иаов]*[\\s:.,—–-]*(\\d+[.,]?\\d*)\\s*(?:г|гр|g)?") ?: 0f
         val fat = extractNumberRegex(cleanText, "жир[ыаов]*[\\s:.,—–-]*(\\d+[.,]?\\d*)\\s*(?:г|гр|g)?") ?: 0f
         val carbs = extractNumberRegex(cleanText, "углевод[ыаов]*[\\s:.,—–-]*(\\d+[.,]?\\d*)\\s*(?:г|гр|g)?") ?: 0f
-        val weight = extractNumberRegex(cleanText, "(?:масса нетто|масса|вес|объем|объём)[\\s:.,—–-]*(\\d+[.,]?\\d*)\\s*(?:г|гр|мл)")
+
+        // Вес: поддерживаем и граммы ("200 г"), и килограммы ("0,891 кг" -> 891 г)
+        val weightKg = extractNumberRegex(cleanText, "(?:масса нетто|масса|вес)[\\s:.,—–-]*(\\d+[.,]\\d+)\\s*кг\\b")
+        val weightGrams = if (weightKg != null && weightKg > 0f) {
+            (weightKg * 1000f).roundToInt().toFloat()
+        } else {
+            extractNumberRegex(cleanText, "(?:масса нетто|масса|вес|объем|объём)[\\s:.,—–-]*(\\d+[.,]?\\d*)\\s*(?:г|гр|мл)\\b")
+        }
 
         val compMatcher = Pattern.compile(
-            "состав[\\s:.,—–-]+(.+?)(?=(?:пищевая ценность|энергетическая ценность|условия хранения|срок годности|изготовитель|$))",
+            "состав[\\s:.,—–-]+(.+?)(?=(?:пищевая ценность|энергетическая ценность|условия хранения|срок годности|изготовитель|дата|$))",
             Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE
         ).matcher(cleanText)
         val compositionText = if (compMatcher.find()) compMatcher.group(1)?.take(500)?.trim() ?: "" else ""
 
         val fiber = extractNumberRegex(cleanText, "(?:пищевые волокна|клетчатка)[\\s:.,—–-]*(\\d+[.,]?\\d*)\\s*(?:г|гр|g)?")
-            ?: calculateRecipeFiber("", compositionText)
+            ?: calculateRecipeFiber(guessedTitle, compositionText)
 
         val parsedNutrients = parseNutrientsFromText(cleanText).ifEmpty {
-            calculateRecipeNutrients("", compositionText)
+            calculateRecipeNutrients(guessedTitle, compositionText)
         }
 
         ParsedProductData(
-            name = "",
+            name = guessedTitle,
             kcal = kcal,
             protein = protein,
             fat = fat,
             carbs = carbs,
             fiber = fiber,
-            weightGrams = weight,
+            weightGrams = weightGrams,
             photoPath = null,
             nutrients = parsedNutrients
         )

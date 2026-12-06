@@ -68,7 +68,7 @@ fun ImageCropperDialog(
             return parser.saveBitmapToInternalStorage(currentBitmap)
         }
 
-        val outSize = 600 // Итоговый размер квадратного фото товара 600x600 px
+        val outSize = 1200 // Итоговый размер квадратного фото товара 600x600 px
         val resultBitmap = Bitmap.createBitmap(outSize, outSize, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(resultBitmap)
         canvas.drawColor(android.graphics.Color.WHITE)

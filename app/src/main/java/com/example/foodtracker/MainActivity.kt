@@ -815,7 +815,7 @@ fun ProductEditorDialog(
     val calculatedPortionKcal = if (pGramsVal != null && pGramsVal > 0) (k100Val * pGramsVal) / 100f else null
 
     fun applyParsedData(parsed: ParsedProductData, isLabelOnly: Boolean = false) {
-        if (!isLabelOnly && parsed.name.isNotBlank()) {
+        if ((!isLabelOnly || name.isBlank()) && parsed.name.isNotBlank()) {
             name = parsed.name
         }
         if (parsed.kcal > 0f) kcal100 = parsed.kcal.toString()
@@ -832,21 +832,13 @@ fun ProductEditorDialog(
     }
 
     var labelCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var rawLabelPathForCrop by remember { mutableStateOf<String?>(null) }
 
     val takeLabelPictureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
         if (success && labelCameraUri != null) {
             uriToBitmap(context, labelCameraUri!!)?.let { bmp ->
-                statusMessage = "Распознавание состава и КБЖУ с этикетки (OCR)..."
-                scope.launch {
-                    val parsed = parser.parsePackageLabelPhoto(bmp)
-                    statusMessage = null
-                    applyParsedData(parsed, isLabelOnly = true)
-                    if (parsed.kcal == 0f && parsed.nutrients.isEmpty()) {
-                        scanResultAlert = "Не удалось прочитать цифры КБЖУ с фото. Попробуйте снять текст состава и пищевой ценности крупнее при хорошем освещении."
-                    } else {
-                        Toast.makeText(context, "Состав и КБЖУ с этикетки распознаны!", Toast.LENGTH_SHORT).show()
-                    }
-                }
+                // Сохраняем снимок и открываем рамку обрезки, чтобы выделить только белую этикетку без фона
+                rawLabelPathForCrop = parser.saveBitmapToInternalStorage(bmp)
             }
         }
     }
@@ -945,6 +937,31 @@ fun ProductEditorDialog(
             text = { Text(alertMsg, fontSize = 14.sp) },
             confirmButton = {
                 Button(onClick = { scanResultAlert = null }) { Text("Понятно") }
+            }
+        )
+    }
+
+    if (rawLabelPathForCrop != null && File(rawLabelPathForCrop!!).exists()) {
+        ImageCropperDialog(
+            imagePath = rawLabelPathForCrop!!,
+            parser = parser,
+            onDismiss = { rawLabelPathForCrop = null },
+            onImageSaved = { croppedPath ->
+                rawLabelPathForCrop = null
+                val croppedBmp = android.graphics.BitmapFactory.decodeFile(croppedPath)
+                if (croppedBmp != null) {
+                    statusMessage = "Распознавание текста этикетки (OCR)..."
+                    scope.launch {
+                        val parsed = parser.parsePackageLabelPhoto(croppedBmp)
+                        statusMessage = null
+                        applyParsedData(parsed, isLabelOnly = true)
+                        if (parsed.kcal == 0f && parsed.protein == 0f && parsed.nutrients.isEmpty()) {
+                            scanResultAlert = "Не удалось прочитать цифры КБЖУ с выделенной области. Попробуйте приблизить текст Пищевой ценности и Состава."
+                        } else {
+                            Toast.makeText(context, "Этикетка распознана!", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
             }
         )
     }
@@ -1564,7 +1581,7 @@ fun uriToBitmap(context: Context, uri: Uri): Bitmap? {
             @Suppress("DEPRECATION")
             MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
         }
-        val maxDim = 1600
+        val maxDim = 2600
         if (raw.width > maxDim || raw.height > maxDim) {
             val scale = maxDim.toFloat() / maxOf(raw.width, raw.height)
             Bitmap.createScaledBitmap(raw, (raw.width * scale).toInt(), (raw.height * scale).toInt(), true)
