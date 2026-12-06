@@ -179,6 +179,7 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun updateDiaryEntryGrams(entry: DiaryEntry, newGrams: Float) { viewModelScope.launch { dao.updateDiaryEntry(entry.copy(gramsConsumed = newGrams)) } }
     fun removeDiaryEntry(entry: DiaryEntry) { viewModelScope.launch { dao.deleteDiaryEntry(entry) } }
     fun saveProduct(product: Product) {
         viewModelScope.launch { if (product.id == 0) dao.insertProduct(product) else dao.updateProduct(product) }

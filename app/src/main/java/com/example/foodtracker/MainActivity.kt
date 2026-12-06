@@ -110,6 +110,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
     var isCreatingNewProduct by remember { mutableStateOf(false) }
     var startCameraImmediately by remember { mutableStateOf(false) }
     var addingToDiaryProduct by remember { mutableStateOf<Product?>(null) }
+    var editingDiaryItem by remember { mutableStateOf<DiaryItemWithProduct?>(null) }
     var showSettingsDialog by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
 
@@ -325,7 +326,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                             DiaryRowItem(
                                 item = item,
                                 onDelete = { vm.removeDiaryEntry(item.entry) },
-                                onEditProduct = { prefilledData = null; editingProduct = item.product }
+                                onEditGrams = { editingDiaryItem = item }
                             )
                         }
                     }
@@ -403,15 +404,35 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
         }
     }
 
-    addingToDiaryProduct?.let { prod ->
+    // Если продукт обновился в базе во время редактирования из диалога веса — подхватываем свежую версию
+    val currentAddingProd = addingToDiaryProduct?.let { target ->
+        products.firstOrNull { it.id == target.id } ?: target
+    }
+
+    currentAddingProd?.let { prod ->
         AddConsumptionDialog(
             product = prod,
             dateLabel = formattedDateLabel,
             onDismiss = { addingToDiaryProduct = null },
+            onEditCard = {
+                prefilledData = null
+                editingProduct = prod
+            },
             onConfirm = { grams ->
                 vm.addFoodToDiary(prod, grams)
                 vm.updateSearchQuery("")
                 addingToDiaryProduct = null
+            }
+        )
+    }
+
+    editingDiaryItem?.let { item ->
+        EditDiaryEntryDialog(
+            item = item,
+            onDismiss = { editingDiaryItem = null },
+            onConfirm = { newGrams ->
+                vm.updateDiaryEntryGrams(item.entry, newGrams)
+                editingDiaryItem = null
             }
         )
     }
@@ -557,7 +578,7 @@ fun ProductRowItem(
 fun DiaryRowItem(
     item: DiaryItemWithProduct,
     onDelete: () -> Unit,
-    onEditProduct: () -> Unit
+    onEditGrams: () -> Unit
 ) {
     val ratio = item.entry.gramsConsumed / 100f
     val kcal = item.product.kcalPer100 * ratio
@@ -566,7 +587,7 @@ fun DiaryRowItem(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 3.dp)
-            .clickable { onEditProduct() },
+            .clickable { onEditGrams() },
         elevation = CardDefaults.cardElevation(1.dp)
     ) {
         Row(
@@ -623,9 +644,12 @@ fun AddConsumptionDialog(
     product: Product,
     dateLabel: String,
     onDismiss: () -> Unit,
+    onEditCard: () -> Unit,
     onConfirm: (Float) -> Unit
 ) {
-    var gramsText by remember { mutableStateOf(product.portionWeightGrams?.toInt()?.toString() ?: "100") }
+    var gramsText by remember(product.id, product.portionWeightGrams) {
+        mutableStateOf(product.portionWeightGrams?.toInt()?.toString() ?: "100")
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -642,12 +666,28 @@ fun AddConsumptionDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                if (product.portionWeightGrams != null) {
-                    Spacer(Modifier.height(6.dp))
-                    AssistChip(
-                        onClick = { gramsText = product.portionWeightGrams.toInt().toString() },
-                        label = { Text("1 порция (${product.portionWeightGrams.toInt()} г)") }
-                    )
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (product.portionWeightGrams != null) {
+                        AssistChip(
+                            onClick = { gramsText = product.portionWeightGrams.toInt().toString() },
+                            label = { Text("Порция (${product.portionWeightGrams.toInt()}г)") }
+                        )
+                    } else {
+                        Spacer(Modifier.width(1.dp))
+                    }
+                    TextButton(
+                        onClick = onEditCard,
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                    ) {
+                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Ред. карточку", fontSize = 12.sp)
+                    }
                 }
             }
         },
@@ -656,6 +696,48 @@ fun AddConsumptionDialog(
                 val g = gramsText.replace(",", ".").toFloatOrNull() ?: 0f
                 if (g > 0) onConfirm(g)
             }) { Text("Добавить") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
+    )
+}
+
+@Composable
+fun EditDiaryEntryDialog(
+    item: DiaryItemWithProduct,
+    onDismiss: () -> Unit,
+    onConfirm: (Float) -> Unit
+) {
+    var gramsText by remember { mutableStateOf(item.entry.gramsConsumed.toInt().toString()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Изменить вес в рационе", fontSize = 18.sp) },
+        text = {
+            Column {
+                Text(item.product.name, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = gramsText,
+                    onValueChange = { gramsText = it },
+                    label = { Text("Съедено (граммы)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (item.product.portionWeightGrams != null) {
+                    Spacer(Modifier.height(6.dp))
+                    AssistChip(
+                        onClick = { gramsText = item.product.portionWeightGrams.toInt().toString() },
+                        label = { Text("1 порция (${item.product.portionWeightGrams.toInt()} г)") }
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                val g = gramsText.replace(",", ".").toFloatOrNull() ?: 0f
+                if (g > 0) onConfirm(g)
+            }) { Text("Сохранить") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
     )

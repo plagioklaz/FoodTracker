@@ -112,6 +112,9 @@ interface FoodDao {
     @Insert
     suspend fun insertDiaryEntry(entry: DiaryEntry)
 
+    @Update
+    suspend fun updateDiaryEntry(entry: DiaryEntry)
+
     @Delete
     suspend fun deleteDiaryEntry(entry: DiaryEntry)
 }
