@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
@@ -384,7 +385,12 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                     shape = RoundedCornerShape(10.dp)
                 )
 
-                LazyColumn(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .navigationBarsPadding(),
+                    contentPadding = PaddingValues(bottom = 96.dp)
+                ) {
                     items(products) { prod ->
                         ProductRowItem(
                             product = prod,
@@ -692,8 +698,6 @@ fun ProductEditorDialog(
     val pGramsVal = portionGrams.replace(",", ".").toFloatOrNull()
     val calculatedPortionKcal = if (pGramsVal != null && pGramsVal > 0) (k100Val * pGramsVal) / 100f else null
 
-    var tempCameraUri by remember { mutableStateOf<Uri?>(null) }
-
     fun applyParsedData(parsed: ParsedProductData) {
         name = parsed.name
         if (parsed.kcal > 0f) kcal100 = parsed.kcal.toString()
@@ -709,33 +713,23 @@ fun ProductEditorDialog(
         Toast.makeText(context, "Данные извлечены!", Toast.LENGTH_SHORT).show()
     }
 
-    val takePictureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
-        if (success && tempCameraUri != null) {
-            uriToBitmap(context, tempCameraUri!!)?.let { bmp ->
-                isLoading = true
-                scope.launch {
-                    val parsed = parser.parseBarcodePhoto(bmp)
-                    isLoading = false
-                    applyParsedData(parsed)
+    fun launchBarcodeScanner() {
+        val scanner = GmsBarcodeScanning.getClient(context)
+        scanner.startScan()
+            .addOnSuccessListener { barcode ->
+                val codeValue = barcode.rawValue
+                if (!codeValue.isNullOrBlank()) {
+                    isLoading = true
+                    scope.launch {
+                        val parsed = parser.lookupBarcode(codeValue)
+                        isLoading = false
+                        applyParsedData(parsed)
+                    }
                 }
             }
-        }
-    }
-
-    fun startCameraCapture() {
-        val photoFile = File(context.cacheDir, "cam_${System.currentTimeMillis()}.jpg")
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", photoFile)
-        tempCameraUri = uri
-        takePictureLauncher.launch(uri)
-    }
-
-    val cameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startCameraCapture() else Toast.makeText(context, "Нужно разрешение на камеру", Toast.LENGTH_SHORT).show()
-    }
-
-    fun launchBarcodeScanner() {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) startCameraCapture()
-        else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+            .addOnFailureListener { e ->
+                Toast.makeText(context, "Сканер: ${e.localizedMessage ?: "отменено"}", Toast.LENGTH_SHORT).show()
+            }
     }
 
     LaunchedEffect(autoLaunchCamera) { if (autoLaunchCamera) launchBarcodeScanner() }
@@ -949,15 +943,34 @@ fun ProductEditorDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Витамины, минералы, соль:", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    TextButton(
-                        onClick = { nutrientsList.add(NutrientItem("", 0f, "мг")) },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        modifier = Modifier.height(30.dp)
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Добавить поле", fontSize = 12.sp, maxLines = 1)
+                    Text("Нутриенты:", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Row {
+                        if (name.isNotBlank()) {
+                            TextButton(
+                                onClick = {
+                                    val guessed = parser.guessNutrientsByProductName(name)
+                                    if (guessed.isNotEmpty()) {
+                                        nutrientsList.clear()
+                                        nutrientsList.addAll(guessed)
+                                    } else {
+                                        Toast.makeText(context, "Для этого названия нет шаблона", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                modifier = Modifier.height(30.dp)
+                            ) {
+                                Text("Авто", fontSize = 12.sp, maxLines = 1)
+                            }
+                        }
+                        TextButton(
+                            onClick = { nutrientsList.add(NutrientItem("", 0f, "мг")) },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                            modifier = Modifier.height(30.dp)
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(2.dp))
+                            Text("Поле", fontSize = 12.sp, maxLines = 1)
+                        }
                     }
                 }
 

@@ -21,8 +21,8 @@ android {
         applicationId = "com.example.foodtracker"
         minSdk = 26
         targetSdk = 34
-        versionCode = 12
-        versionName = "1.0.12"
+        versionCode = 8
+        versionName = "1.0.8"
     }
 
     signingConfigs {
@@ -79,8 +79,10 @@ dependencies {
     // Coil
     implementation("io.coil-kt:coil-compose:2.5.0")
 
-    // Офлайн-распознавание штрихкодов и текста (без API-ключей, работает локально на телефоне)
-    implementation("com.google.mlkit:barcode-scanning:17.2.0")
-    implementation("com.google.mlkit:text-recognition:16.0.0")
+    // Живой сканер штрихкодов в реальном времени (с рамкой, автофокусом и фонариком)
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.7.3")
+
+    // Офлайн-распознавание кириллицы (Tesseract OCR)
+    implementation("cz.adaptech.tesseract4android:tesseract4android:4.7.0")
 }
