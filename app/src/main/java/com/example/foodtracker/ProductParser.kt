@@ -280,7 +280,7 @@ class ProductParser(private val context: Context) {
         listOf("морская капуста", "ламинар", "нори", "чука") to RawProfile(fiber = 2.0f, salt = 1.2f, ca = 170f, fe = 2.8f, mg = 170f, k = 970f, iodine = 300f),
         listOf("капуст") to RawProfile(fiber = 2.0f, salt = 0.03f, ca = 48f, fe = 0.6f, mg = 16f, k = 185f, p = 31f, vitC = 35f),
         listOf("шпинат") to RawProfile(fiber = 2.2f, salt = 0.20f, ca = 99f, fe = 2.7f, mg = 79f, k = 558f, p = 49f, vitC = 28f, vitB2 = 0.19f, vitB6 = 0.20f, vitE = 2.0f),
-        listOf("руккол", "укроп", "петруш", "кинз", "зелен") to RawProfile(fiber = 2.1f, salt = 0.07f, ca = 160f, fe = 1.5f, mg = 47f, k = 369f, p = 52f, vitC = 15f, vitB2 = 0.09f),
+        listOf("руккол", "укроп", "петруш", "кинз", "зелень") to RawProfile(fiber = 2.1f, salt = 0.07f, ca = 160f, fe = 1.5f, mg = 47f, k = 369f, p = 52f, vitC = 15f, vitB2 = 0.09f),
         listOf("фриллис", "фрилис", "батавия", "латук") to RawProfile(fiber = 1.5f, salt = 0.07f, ca = 36f, fe = 0.9f, mg = 13f, k = 200f, p = 29f, vitC = 9.2f, vitB1 = 0.07f, vitB2 = 0.08f, vitB6 = 0.09f, vitE = 0.22f),
         listOf("айсберг", "салат") to RawProfile(fiber = 1.2f, salt = 0.03f, ca = 18f, fe = 0.4f, mg = 7f, k = 141f, p = 20f, vitC = 2.8f, vitB1 = 0.04f, vitB2 = 0.03f, vitB6 = 0.04f, vitE = 0.18f),
         listOf("морков") to RawProfile(fiber = 2.8f, salt = 0.08f, ca = 27f, fe = 0.7f, mg = 38f, k = 200f, p = 55f, vitC = 5f),
