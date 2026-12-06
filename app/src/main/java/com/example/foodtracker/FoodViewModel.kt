@@ -43,21 +43,35 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
 
     private val defaultNorms = listOf(
         NutrientNorm("Соль", 5.0f, "г"),
-        NutrientNorm("Натрий", 2000f, "мг"),
-        NutrientNorm("Кальций", 1000f, "мг"),
-        NutrientNorm("Железо", 14f, "мг"),
-        NutrientNorm("Магний", 400f, "мг"),
-        NutrientNorm("Калий", 3500f, "мг"),
-        NutrientNorm("Фосфор", 800f, "мг"),
-        NutrientNorm("Витамин C", 90f, "мг"),
-        NutrientNorm("Витамин D", 15f, "мкг"),
-        NutrientNorm("Витамин B1", 1.5f, "мг"),
-        NutrientNorm("Витамин B2", 1.8f, "мг"),
-        NutrientNorm("Витамин B6", 2.0f, "мг"),
-        NutrientNorm("Витамин B12", 3.0f, "мкг"),
-        NutrientNorm("Витамин A", 900f, "мкг"),
-        NutrientNorm("Витамин E", 15f, "мг")
+        NutrientNorm("Na", 2000f, "мг"),
+        NutrientNorm("Ca", 1000f, "мг"),
+        NutrientNorm("Fe", 14f, "мг"),
+        NutrientNorm("Mg", 400f, "мг"),
+        NutrientNorm("K", 3500f, "мг"),
+        NutrientNorm("P", 800f, "мг"),
+        NutrientNorm("C", 90f, "мг"),
+        NutrientNorm("D", 15f, "мкг"),
+        NutrientNorm("B1", 1.5f, "мг"),
+        NutrientNorm("B2", 1.8f, "мг"),
+        NutrientNorm("B6", 2.0f, "мг"),
+        NutrientNorm("B12", 3.0f, "мкг"),
+        NutrientNorm("A", 900f, "мкг"),
+        NutrientNorm("E", 15f, "мг")
     )
+
+    private fun toShortSymbol(raw: String): String {
+        val l = raw.trim().lowercase()
+        return when {
+            l == "кальций" -> "Ca"
+            l == "железо" -> "Fe"
+            l == "магний" -> "Mg"
+            l == "калий" -> "K"
+            l == "фосфор" -> "P"
+            l == "натрий" -> "Na"
+            l.startsWith("витамин ") -> raw.trim().substring(8).trim()
+            else -> raw.trim()
+        }
+    }
 
     private val _nutrientNorms = MutableStateFlow(loadNutrientNorms())
     val nutrientNorms: StateFlow<List<NutrientNorm>> = _nutrientNorms.asStateFlow()
@@ -154,13 +168,13 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
             c += item.product.carbsPer100 * r
 
             item.product.getNutrientsList().forEach { n ->
-                val key = n.name.trim() to n.unit.trim()
+                val key = toShortSymbol(n.name) to n.unit.trim()
                 nutrientMap[key] = (nutrientMap[key] ?: 0f) + (n.amountPer100 * r)
             }
         }
 
         val totals = nutrientMap.map { (k, totalVal) ->
-            val matchedNorm = norms.firstOrNull { it.name.equals(k.first, ignoreCase = true) }?.dailyNorm
+            val matchedNorm = norms.firstOrNull { toShortSymbol(it.name).equals(k.first, ignoreCase = true) }?.dailyNorm
             DailyNutrientTotal(k.first, totalVal, matchedNorm, k.second)
         }
         DailySummary(kcal, p, f, c, totals)

@@ -19,7 +19,8 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -93,7 +94,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
     val summary by vm.dailySummary.collectAsState()
@@ -202,32 +203,32 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                         MacroSumBadge("Углеводы", summary.totalCarbs, Color(0xFF388E3C))
                     }
 
-                    // 4. Сводка по витаминам/минералам за день с суточной нормой (только если есть в съеденных продуктах)
+                    // 4. Компактная сетка микронутриентов без прокрутки (2-3 строки на одном экране)
                     if (summary.nutrients.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             summary.nutrients.forEach { n ->
                                 val normText = if (n.dailyNorm != null && n.dailyNorm > 0f) {
-                                    String.format(Locale.US, "%s: %.1f / %.0f %s", n.name, n.totalAmount, n.dailyNorm, n.unit)
+                                    String.format(Locale.US, "%s:%.1f/%.0f%s", n.name, n.totalAmount, n.dailyNorm, n.unit)
                                 } else {
-                                    String.format(Locale.US, "%s: %.1f %s", n.name, n.totalAmount, n.unit)
+                                    String.format(Locale.US, "%s:%.1f%s", n.name, n.totalAmount, n.unit)
                                 }
                                 val reached = n.dailyNorm != null && n.dailyNorm > 0f && n.totalAmount >= n.dailyNorm
                                 Surface(
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = RoundedCornerShape(6.dp),
                                     color = if (reached) Color(0xFFC8E6C9) else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
                                 ) {
                                     Text(
                                         text = normText,
-                                        fontSize = 11.sp,
+                                        fontSize = 10.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = if (reached) Color(0xFF1B5E20) else MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        maxLines = 1
                                     )
                                 }
                             }

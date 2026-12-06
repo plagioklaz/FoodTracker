@@ -155,9 +155,9 @@ class ProductParser(private val context: Context) {
 
                     val items = mutableListOf<NutrientItem>()
                     nutr?.optDouble("salt_100g", -1.0)?.toFloat()?.takeIf { it > 0f }?.let { items.add(NutrientItem("Соль", it, "г")) }
-                    nutr?.optDouble("calcium_100g", -1.0)?.toFloat()?.takeIf { it > 0f }?.let { items.add(NutrientItem("Кальций", it * 1000f, "мг")) }
-                    nutr?.optDouble("iron_100g", -1.0)?.toFloat()?.takeIf { it > 0f }?.let { items.add(NutrientItem("Железо", it * 1000f, "мг")) }
-                    nutr?.optDouble("vitamin-c_100g", -1.0)?.toFloat()?.takeIf { it > 0f }?.let { items.add(NutrientItem("Витамин C", it * 1000f, "мг")) }
+                    nutr?.optDouble("calcium_100g", -1.0)?.toFloat()?.takeIf { it > 0f }?.let { items.add(NutrientItem("Ca", it * 1000f, "мг")) }
+                    nutr?.optDouble("iron_100g", -1.0)?.toFloat()?.takeIf { it > 0f }?.let { items.add(NutrientItem("Fe", it * 1000f, "мг")) }
+                    nutr?.optDouble("vitamin-c_100g", -1.0)?.toFloat()?.takeIf { it > 0f }?.let { items.add(NutrientItem("C", it * 1000f, "мг")) }
 
                     val finalNutrients = items.ifEmpty { calculateRecipeNutrients(pName, ingred) }
                     return@withContext ParsedProductData("$pName ($code)", kcal, prot, fat, carbs, weight, photoPath, finalNutrients)
@@ -331,18 +331,18 @@ class ProductParser(private val context: Context) {
 
         val out = mutableListOf<NutrientItem>()
         if (r2(salt) >= 0.05f) out.add(NutrientItem("Соль", r2(salt), "г"))
-        if (r1(ca) >= 15f) out.add(NutrientItem("Кальций", r1(ca), "мг"))
-        if (r1(fe) >= 0.5f) out.add(NutrientItem("Железо", r1(fe), "мг"))
-        if (r1(mg) >= 15f) out.add(NutrientItem("Магний", r1(mg), "мг"))
-        if (r1(k) >= 100f) out.add(NutrientItem("Калий", r1(k), "мг"))
-        if (r1(p) >= 50f) out.add(NutrientItem("Фосфор", r1(p), "мг"))
-        if (r1(vitC) >= 3f) out.add(NutrientItem("Витамин C", r1(vitC), "мг"))
-        if (r1(vitD) >= 0.5f) out.add(NutrientItem("Витамин D", r1(vitD), "мкг"))
-        if (r2(vitB1) >= 0.05f) out.add(NutrientItem("Витамин B1", r2(vitB1), "мг"))
-        if (r2(vitB2) >= 0.05f) out.add(NutrientItem("Витамин B2", r2(vitB2), "мг"))
-        if (r2(vitB6) >= 0.05f) out.add(NutrientItem("Витамин B6", r2(vitB6), "мг"))
-        if (r1(vitB12) >= 0.2f) out.add(NutrientItem("Витамин B12", r1(vitB12), "мкг"))
-        if (r1(vitE) >= 0.5f) out.add(NutrientItem("Витамин E", r1(vitE), "мг"))
+        if (r1(ca) >= 15f) out.add(NutrientItem("Ca", r1(ca), "мг"))
+        if (r1(fe) >= 0.5f) out.add(NutrientItem("Fe", r1(fe), "мг"))
+        if (r1(mg) >= 15f) out.add(NutrientItem("Mg", r1(mg), "мг"))
+        if (r1(k) >= 100f) out.add(NutrientItem("K", r1(k), "мг"))
+        if (r1(p) >= 50f) out.add(NutrientItem("P", r1(p), "мг"))
+        if (r1(vitC) >= 3f) out.add(NutrientItem("C", r1(vitC), "мг"))
+        if (r1(vitD) >= 0.5f) out.add(NutrientItem("D", r1(vitD), "мкг"))
+        if (r2(vitB1) >= 0.05f) out.add(NutrientItem("B1", r2(vitB1), "мг"))
+        if (r2(vitB2) >= 0.05f) out.add(NutrientItem("B2", r2(vitB2), "мг"))
+        if (r2(vitB6) >= 0.05f) out.add(NutrientItem("B6", r2(vitB6), "мг"))
+        if (r1(vitB12) >= 0.2f) out.add(NutrientItem("B12", r1(vitB12), "мкг"))
+        if (r1(vitE) >= 0.5f) out.add(NutrientItem("E", r1(vitE), "мг"))
         return out
     }
 
@@ -350,18 +350,18 @@ class ProductParser(private val context: Context) {
         val list = mutableListOf<NutrientItem>()
         val patterns = listOf(
             Triple("Соль", "Соль[\\s:]*(\\d+[.,]?\\d*)\\s*(г|мг)?", "г"),
-            Triple("Натрий", "Натрий[\\s:]*(\\d+[.,]?\\d*)\\s*(мг|г)?", "мг"),
-            Triple("Кальций", "Кальций[\\s:]*(\\d+[.,]?\\d*)\\s*(мг|г)?", "мг"),
-            Triple("Железо", "Железо[\\s:]*(\\d+[.,]?\\d*)\\s*(мг|мкг)?", "мг"),
-            Triple("Магний", "Магний[\\s:]*(\\d+[.,]?\\d*)\\s*(мг|г)?", "мг"),
-            Triple("Калий", "Калий[\\s:]*(\\d+[.,]?\\d*)\\s*(мг|г)?", "мг"),
-            Triple("Фосфор", "Фосфор[\\s:]*(\\d+[.,]?\\d*)\\s*(мг|г)?", "мг"),
-            Triple("Витамин C", "Витамин\\s*[CС][\\s:]*(\\d+[.,]?\\d*)\\s*(мг|мкг)?", "мг"),
-            Triple("Витамин D", "Витамин\\s*D[\\s:]*(\\d+[.,]?\\d*)\\s*(мкг|МЕ|мг)?", "мкг"),
-            Triple("Витамин B1", "Витамин\\s*B1[\\s:]*(\\d+[.,]?\\d*)\\s*(мг|мкг)?", "мг"),
-            Triple("Витамин B2", "Витамин\\s*B2[\\s:]*(\\d+[.,]?\\d*)\\s*(мг|мкг)?", "мг"),
-            Triple("Витамин B6", "Витамин\\s*B6[\\s:]*(\\d+[.,]?\\d*)\\s*(мг|мкг)?", "мг"),
-            Triple("Витамин B12", "Витамин\\s*B12[\\s:]*(\\d+[.,]?\\d*)\\s*(мкг|мг)?", "мкг")
+            Triple("Na", "Натрий[\\s:]*(\\d+[.,]?\\d*)\\s*(мг|г)?", "мг"),
+            Triple("Ca", "Кальций[\\s:]*(\\d+[.,]?\\d*)\\s*(мг|г)?", "мг"),
+            Triple("Fe", "Железо[\\s:]*(\\d+[.,]?\\d*)\\s*(мг|мкг)?", "мг"),
+            Triple("Mg", "Магний[\\s:]*(\\d+[.,]?\\d*)\\s*(мг|г)?", "мг"),
+            Triple("K", "Калий[\\s:]*(\\d+[.,]?\\d*)\\s*(мг|г)?", "мг"),
+            Triple("P", "Фосфор[\\s:]*(\\d+[.,]?\\d*)\\s*(мг|г)?", "мг"),
+            Triple("C", "Витамин\\s*[CС][\\s:]*(\\d+[.,]?\\d*)\\s*(мг|мкг)?", "мг"),
+            Triple("D", "Витамин\\s*D[\\s:]*(\\d+[.,]?\\d*)\\s*(мкг|МЕ|мг)?", "мкг"),
+            Triple("B1", "Витамин\\s*B1[\\s:]*(\\d+[.,]?\\d*)\\s*(мг|мкг)?", "мг"),
+            Triple("B2", "Витамин\\s*B2[\\s:]*(\\d+[.,]?\\d*)\\s*(мг|мкг)?", "мг"),
+            Triple("B6", "Витамин\\s*B6[\\s:]*(\\d+[.,]?\\d*)\\s*(мг|мкг)?", "мг"),
+            Triple("B12", "Витамин\\s*B12[\\s:]*(\\d+[.,]?\\d*)\\s*(мкг|мг)?", "мкг")
         )
         for ((title, regex, defaultUnit) in patterns) {
             val m = Pattern.compile(regex, Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE).matcher(text)
