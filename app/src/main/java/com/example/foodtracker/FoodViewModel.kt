@@ -54,6 +54,8 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
     private val defaultNorms = listOf(
         NutrientNorm("Клетчатка", 30.0f, "г"),
         NutrientNorm("Соль", 5.0f, "г"),
+        NutrientNorm("I", 150f, "мкг"),
+        NutrientNorm("Омега3", 1.0f, "г"),
         NutrientNorm("Na", 2000f, "мг"),
         NutrientNorm("Ca", 1000f, "мг"),
         NutrientNorm("Fe", 14f, "мг"),
@@ -91,6 +93,8 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
             l == "калий" -> "K"
             l == "фосфор" -> "P"
             l == "натрий" -> "Na"
+            l == "йод" -> "I"
+            l.startsWith("омега") -> "Омега3"
             l.startsWith("витамин ") -> raw.trim().substring(8).trim()
             else -> raw.trim()
         }
@@ -103,10 +107,13 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         val raw = prefs.getString("nutrient_norms_json", null) ?: return defaultNorms
         return try {
             val arr = JSONArray(raw)
-            (0 until arr.length()).map { i ->
+            val loaded = (0 until arr.length()).map { i ->
                 val o = arr.getJSONObject(i)
                 NutrientNorm(o.getString("name"), o.getDouble("norm").toFloat(), o.optString("unit", "мг"))
-            }
+            }.toMutableList()
+            if (loaded.none { it.name.equals("I", ignoreCase = true) }) loaded.add(NutrientNorm("I", 150f, "мкг"))
+            if (loaded.none { it.name.equals("Омега3", ignoreCase = true) }) loaded.add(NutrientNorm("Омега3", 1.0f, "г"))
+            loaded
         } catch (_: Exception) {
             defaultNorms
         }
