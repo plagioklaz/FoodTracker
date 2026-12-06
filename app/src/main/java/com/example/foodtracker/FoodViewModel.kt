@@ -11,7 +11,16 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.BufferedReader
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.util.UUID
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 import java.io.InputStreamReader
 import java.util.Calendar
 
@@ -33,6 +42,7 @@ data class DailySummary(
     val totalProtein: Float = 0f,
     val totalFat: Float = 0f,
     val totalCarbs: Float = 0f,
+    val totalFiber: Float = 0f,
     val nutrients: List<DailyNutrientTotal> = emptyList()
 )
 
@@ -42,6 +52,7 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
     private val prefs = application.getSharedPreferences("food_tracker_prefs", Context.MODE_PRIVATE)
 
     private val defaultNorms = listOf(
+        NutrientNorm("Клетчатка", 30.0f, "г"),
         NutrientNorm("Соль", 5.0f, "г"),
         NutrientNorm("Na", 2000f, "мг"),
         NutrientNorm("Ca", 1000f, "мг"),
@@ -58,6 +69,18 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         NutrientNorm("A", 900f, "мкг"),
         NutrientNorm("E", 15f, "мг")
     )
+
+    private fun getNutrientCategoryRank(symbol: String): Int {
+        val s = symbol.trim()
+        val minerals = setOf("Ca", "Cu", "Fe", "I", "K", "Mg", "Mn", "Na", "P", "Se", "Zn")
+        val vitamins = setOf("A", "B1", "B2", "B3", "B5", "B6", "B7", "B9", "B12", "C", "D", "E", "K1", "PP")
+        return when {
+            s.equals("Клетчатка", ignoreCase = true) -> 0
+            s in minerals -> 1
+            s in vitamins -> 2
+            else -> 3
+        }
+    }
 
     private fun toShortSymbol(raw: String): String {
         val l = raw.trim().lowercase()
@@ -160,24 +183,30 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         var kcal = 0f; var p = 0f; var f = 0f; var c = 0f
         val nutrientMap = linkedMapOf<Pair<String, String>, Float>()
 
+        var totalFiber = 0f
         list.forEach { item ->
             val r = item.entry.gramsConsumed / 100f
             kcal += item.product.kcalPer100 * r
             p += item.product.proteinPer100 * r
             f += item.product.fatPer100 * r
             c += item.product.carbsPer100 * r
+            totalFiber += item.product.fiberPer100 * r
 
             item.product.getNutrientsList().forEach { n ->
-                val key = toShortSymbol(n.name) to n.unit.trim()
-                nutrientMap[key] = (nutrientMap[key] ?: 0f) + (n.amountPer100 * r)
+                val sym = toShortSymbol(n.name)
+                if (!sym.equals("Клетчатка", ignoreCase = true)) {
+                    val key = sym to n.unit.trim()
+                    nutrientMap[key] = (nutrientMap[key] ?: 0f) + (n.amountPer100 * r)
+                }
             }
         }
 
         val totals = nutrientMap.map { (k, totalVal) ->
             val matchedNorm = norms.firstOrNull { toShortSymbol(it.name).equals(k.first, ignoreCase = true) }?.dailyNorm
             DailyNutrientTotal(k.first, totalVal, matchedNorm, k.second)
-        }
-        DailySummary(kcal, p, f, c, totals)
+        }.sortedWith(compareBy({ getNutrientCategoryRank(it.name) }, { it.name.lowercase() }))
+
+        DailySummary(kcal, p, f, c, totalFiber, totals)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DailySummary())
 
     fun addFoodToDiary(product: Product, grams: Float) {
@@ -200,12 +229,142 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun deleteProduct(product: Product) { viewModelScope.launch { dao.deleteProduct(product) } }
 
+    // Полный экспорт базы продуктов + всех фотографий в единый ZIP-архив для переноса на другой телефон
+    fun exportFullBackupZip(uri: Uri, onComplete: (Boolean, Int) -> Unit) {
+        viewModelScope.launch {
+            var count = 0
+            try {
+                val app = getApplication<Application>()
+                val allProducts = dao.getAllProductsSync()
+                app.contentResolver.openOutputStream(uri)?.use { rawOut ->
+                    ZipOutputStream(BufferedOutputStream(rawOut)).use { zipOut ->
+                        val productsArray = JSONArray()
+                        for (p in allProducts) {
+                            var photoEntryName = ""
+                            if (!p.photoPath.isNullOrBlank()) {
+                                val photoFile = File(p.photoPath)
+                                if (photoFile.exists() && photoFile.isFile) {
+                                    photoEntryName = "photos/${photoFile.name}"
+                                    zipOut.putNextEntry(ZipEntry(photoEntryName))
+                                    FileInputStream(photoFile).use { it.copyTo(zipOut) }
+                                    zipOut.closeEntry()
+                                }
+                            }
+                            productsArray.put(JSONObject().apply {
+                                put("name", p.name)
+                                put("kcal", p.kcalPer100.toDouble())
+                                put("protein", p.proteinPer100.toDouble())
+                                put("fat", p.fatPer100.toDouble())
+                                put("carbs", p.carbsPer100.toDouble())
+                                put("fiber", p.fiberPer100.toDouble())
+                                if (p.portionWeightGrams != null) put("portion", p.portionWeightGrams.toDouble())
+                                put("photoEntry", photoEntryName)
+                                put("nutrients", p.extraNutrients)
+                                put("recipe", p.recipeJson)
+                                put("usage", p.usageCount)
+                                put("createdAt", p.createdAt)
+                            })
+                            count++
+                        }
+                        val rootJson = JSONObject().apply {
+                            put("version", 1)
+                            put("products", productsArray)
+                        }
+                        zipOut.putNextEntry(ZipEntry("database.json"))
+                        zipOut.write(rootJson.toString(2).toByteArray(Charsets.UTF_8))
+                        zipOut.closeEntry()
+                    }
+                }
+                onComplete(true, count)
+            } catch (e: Exception) {
+                e.printStackTrace()
+                onComplete(false, 0)
+            }
+        }
+    }
+
+    // Полный импорт базы продуктов + фотографий из ZIP-архива (или из CSV)
+    fun importFullBackupZip(uri: Uri, onComplete: (Int) -> Unit) {
+        viewModelScope.launch {
+            var count = 0
+            try {
+                val app = getApplication<Application>()
+                val tempDir = File(app.cacheDir, "restore_${UUID.randomUUID()}").apply { mkdirs() }
+                var dbJsonFile: File? = null
+
+                app.contentResolver.openInputStream(uri)?.use { rawIn ->
+                    ZipInputStream(BufferedInputStream(rawIn)).use { zipIn ->
+                        var entry = zipIn.nextEntry
+                        while (entry != null) {
+                            if (!entry.isDirectory) {
+                                val outFile = File(tempDir, entry.name)
+                                outFile.parentFile?.mkdirs()
+                                FileOutputStream(outFile).use { zipIn.copyTo(it) }
+                                if (entry.name == "database.json") dbJsonFile = outFile
+                            }
+                            zipIn.closeEntry()
+                            entry = zipIn.nextEntry
+                        }
+                    }
+                }
+
+                if (dbJsonFile != null && dbJsonFile!!.exists()) {
+                    val root = JSONObject(dbJsonFile!!.readText(Charsets.UTF_8))
+                    val arr = root.getJSONArray("products")
+                    val existing = dao.getAllProductsSync()
+
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        val pName = o.getString("name")
+                        var restoredPhotoPath: String? = null
+                        val photoEntry = o.optString("photoEntry", "")
+                        if (photoEntry.isNotBlank()) {
+                            val extractedPhoto = File(tempDir, photoEntry)
+                            if (extractedPhoto.exists()) {
+                                val destPhoto = File(app.filesDir, "prod_${UUID.randomUUID()}.jpg")
+                                extractedPhoto.copyTo(destPhoto, overwrite = true)
+                                restoredPhotoPath = destPhoto.absolutePath
+                            }
+                        }
+
+                        val matchId = existing.firstOrNull { it.name.equals(pName, ignoreCase = true) }?.id ?: 0
+                        dao.insertProduct(
+                            Product(
+                                id = matchId,
+                                name = pName,
+                                kcalPer100 = o.optDouble("kcal", 0.0).toFloat(),
+                                proteinPer100 = o.optDouble("protein", 0.0).toFloat(),
+                                fatPer100 = o.optDouble("fat", 0.0).toFloat(),
+                                carbsPer100 = o.optDouble("carbs", 0.0).toFloat(),
+                                fiberPer100 = o.optDouble("fiber", 0.0).toFloat(),
+                                portionWeightGrams = if (o.has("portion") && !o.isNull("portion")) o.getDouble("portion").toFloat() else null,
+                                photoPath = restoredPhotoPath,
+                                extraNutrients = o.optString("nutrients", ""),
+                                recipeJson = o.optString("recipe", ""),
+                                usageCount = o.optInt("usage", 0),
+                                createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                            )
+                        )
+                        count++
+                    }
+                    tempDir.deleteRecursively()
+                    onComplete(count)
+                    return@launch
+                }
+                tempDir.deleteRecursively()
+            } catch (_: Exception) {}
+
+            // Если передан старый CSV-файл — импортируем его как резервный вариант
+            importFromCsvUri(uri, onComplete)
+        }
+    }
+
     fun exportToCsvUri(uri: Uri, onComplete: (Boolean) -> Unit) {
         viewModelScope.launch {
             try {
-                val sb = StringBuilder("ID;Название;Ккал_100г;Белки_100г;Жиры_100г;Углеводы_100г;Вес_порции_г;Нутриенты_JSON\n")
+                val sb = StringBuilder("ID;Название;Ккал_100г;Белки_100г;Жиры_100г;Углеводы_100г;Вес_порции_г;Нутриенты_JSON;Клетчатка_100г\n")
                 for (p in dao.getAllProductsSync()) {
-                    sb.append("${p.id};${p.name.replace(";", ",")};${p.kcalPer100};${p.proteinPer100};${p.fatPer100};${p.carbsPer100};${p.portionWeightGrams ?: ""};${p.extraNutrients.replace(";", ",")}\n")
+                    sb.append("${p.id};${p.name.replace(";", ",")};${p.kcalPer100};${p.proteinPer100};${p.fatPer100};${p.carbsPer100};${p.portionWeightGrams ?: ""};${p.extraNutrients.replace(";", ",")};${p.fiberPer100}\n")
                 }
                 getApplication<Application>().contentResolver.openOutputStream(uri)?.use { it.write(sb.toString().toByteArray(Charsets.UTF_8)) }
                 onComplete(true)
@@ -231,7 +390,8 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
                                 fatPer100 = parts[4].replace(",", ".").toFloatOrNull() ?: 0f,
                                 carbsPer100 = parts[5].replace(",", ".").toFloatOrNull() ?: 0f,
                                 portionWeightGrams = parts.getOrNull(6)?.replace(",", ".")?.toFloatOrNull(),
-                                extraNutrients = parts.getOrNull(7) ?: ""
+                                extraNutrients = parts.getOrNull(7) ?: "",
+                                fiberPer100 = parts.getOrNull(8)?.replace(",", ".")?.toFloatOrNull() ?: 0f
                             ))
                             count++
                         }

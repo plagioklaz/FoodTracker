@@ -193,14 +193,27 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
 
                     Spacer(modifier = Modifier.height(4.dp))
 
-                    // 3. Чистая сумма БЖУ за день (без нормы)
+                    // 3. Сумма БЖУ + особняком 4-м столбцом Клетчатка через вертикальный разделитель
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         MacroSumBadge("Белки", summary.totalProtein, Color(0xFF1976D2))
                         MacroSumBadge("Жиры", summary.totalFat, Color(0xFFF57C00))
                         MacroSumBadge("Углеводы", summary.totalCarbs, Color(0xFF388E3C))
+
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .fillMaxHeight()
+                                .padding(vertical = 2.dp)
+                                .background(MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.22f))
+                        )
+
+                        MacroSumBadge("Клетчатка", summary.totalFiber, Color(0xFF6A1B9A))
                     }
 
                     // 4. Компактная сетка микронутриентов без прокрутки (2-3 строки на одном экране)
@@ -250,86 +263,42 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize()
+                .padding(top = 6.dp)
         ) {
-            // Однострочная компактная поисковая строка
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { vm.updateSearchQuery(it) },
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                placeholder = {
-                    Text(
-                        "Поиск по базе продуктов...",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontSize = 14.sp
-                    )
-                },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(20.dp)) },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { vm.updateSearchQuery("") }, modifier = Modifier.size(32.dp)) {
-                            Icon(Icons.Default.Clear, contentDescription = "Очистить", modifier = Modifier.size(18.dp))
-                        }
+                    .padding(horizontal = 14.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Рацион за $formattedDateLabel:", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                if (!isToday(selectedDateMillis)) {
+                    TextButton(
+                        onClick = { vm.selectDate(System.currentTimeMillis()) },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                        modifier = Modifier.height(28.dp)
+                    ) {
+                        Text("В сегодня", fontSize = 12.sp)
                     }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(10.dp)
-            )
+                }
+            }
 
-            if (searchQuery.isNotEmpty()) {
-                Text(
-                    "Результаты из базы:",
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                LazyColumn(modifier = Modifier.weight(1f)) {
-                    items(products) { prod ->
-                        ProductRowItem(
-                            product = prod,
-                            onSelectToEat = { addingToDiaryProduct = prod },
-                            onEditClick = { prefilledData = null; editingProduct = prod }
-                        )
-                    }
+            if (diary.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("Записей нет. Нажмите + или отправьте товар из Магнита", fontSize = 13.sp, color = Color.Gray)
                 }
             } else {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(bottom = 76.dp)
                 ) {
-                    Text("Рацион за $formattedDateLabel:", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    if (!isToday(selectedDateMillis)) {
-                        TextButton(
-                            onClick = { vm.selectDate(System.currentTimeMillis()) },
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                            modifier = Modifier.height(28.dp)
-                        ) {
-                            Text("В сегодня", fontSize = 12.sp)
-                        }
-                    }
-                }
-
-                if (diary.isEmpty()) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("Записей нет. Нажмите + или отправьте товар из Магнита", fontSize = 13.sp, color = Color.Gray)
-                    }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(bottom = 76.dp)
-                    ) {
-                        items(diary) { item ->
-                            DiaryRowItem(
-                                item = item,
-                                onDelete = { vm.removeDiaryEntry(item.entry) },
-                                onEditGrams = { editingDiaryItem = item }
-                            )
-                        }
+                    items(diary) { item ->
+                        DiaryRowItem(
+                            item = item,
+                            onDelete = { vm.removeDiaryEntry(item.entry) },
+                            onEditGrams = { editingDiaryItem = item }
+                        )
                     }
                 }
             }
@@ -383,6 +352,14 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                     onValueChange = { vm.updateSearchQuery(it) },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                     placeholder = { Text("Поиск в базе...", maxLines = 1, fontSize = 14.sp) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { vm.updateSearchQuery("") }, modifier = Modifier.size(32.dp)) {
+                                Icon(Icons.Default.Clear, contentDescription = "Очистить", modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    },
                     singleLine = true,
                     shape = RoundedCornerShape(10.dp)
                 )
@@ -765,6 +742,7 @@ fun ProductEditorDialog(
     var prot100 by remember { mutableStateOf(prefilledData?.protein?.toString() ?: product?.proteinPer100?.toString() ?: "") }
     var fat100 by remember { mutableStateOf(prefilledData?.fat?.toString() ?: product?.fatPer100?.toString() ?: "") }
     var carbs100 by remember { mutableStateOf(prefilledData?.carbs?.toString() ?: product?.carbsPer100?.toString() ?: "") }
+    var fiber100 by remember { mutableStateOf(prefilledData?.fiber?.toString() ?: product?.fiberPer100?.takeIf { it > 0f }?.toString() ?: "") }
     var portionGrams by remember { mutableStateOf(prefilledData?.weightGrams?.toString() ?: product?.portionWeightGrams?.toString() ?: "") }
 
     val nutrientsList = remember {
@@ -791,7 +769,7 @@ fun ProductEditorDialog(
         val finalW = cookedWeightText.replace(",", ".").toFloatOrNull()?.takeIf { it > 0f } ?: rawTotalWeight
         if (finalW <= 0f) return
 
-        var sumKcal = 0f; var sumP = 0f; var sumF = 0f; var sumC = 0f
+        var sumKcal = 0f; var sumP = 0f; var sumF = 0f; var sumC = 0f; var sumFiber = 0f
         val nutrTotals = linkedMapOf<Pair<String, String>, Float>()
 
         for (ing in recipeItems) {
@@ -803,6 +781,7 @@ fun ProductEditorDialog(
                 sumP += baseProd.proteinPer100 * r
                 sumF += baseProd.fatPer100 * r
                 sumC += baseProd.carbsPer100 * r
+                sumFiber += baseProd.fiberPer100 * r
 
                 baseProd.getNutrientsList().forEach { n ->
                     val key = n.name.trim() to n.unit.trim()
@@ -816,6 +795,7 @@ fun ProductEditorDialog(
         prot100 = String.format(Locale.US, "%.1f", sumP * factor)
         fat100 = String.format(Locale.US, "%.1f", sumF * factor)
         carbs100 = String.format(Locale.US, "%.1f", sumC * factor)
+        fiber100 = if (sumFiber > 0f) String.format(Locale.US, "%.1f", sumFiber * factor) else ""
 
         nutrientsList.clear()
         nutrTotals.forEach { (k, totalVal) ->
@@ -842,6 +822,7 @@ fun ProductEditorDialog(
         if (parsed.protein > 0f) prot100 = parsed.protein.toString()
         if (parsed.fat >= 0f) fat100 = parsed.fat.toString()
         if (parsed.carbs >= 0f) carbs100 = parsed.carbs.toString()
+        if (parsed.fiber > 0f) fiber100 = parsed.fiber.toString()
         if (parsed.weightGrams != null) portionGrams = parsed.weightGrams.toString()
         if (parsed.photoPath != null) photoPath = parsed.photoPath
         if (parsed.nutrients.isNotEmpty()) {
@@ -1070,14 +1051,24 @@ fun ProductEditorDialog(
 
                 Spacer(Modifier.height(6.dp))
 
-                OutlinedTextField(
-                    value = portionGrams,
-                    onValueChange = { portionGrams = it },
-                    label = { Text("Вес 1 порции в г (опционально)", fontSize = 13.sp) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(
+                        value = fiber100,
+                        onValueChange = { fiber100 = it },
+                        label = { Text("Клетчатка/100г", fontSize = 12.sp) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = portionGrams,
+                        onValueChange = { portionGrams = it },
+                        label = { Text("Порция (г)", fontSize = 12.sp) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
                 if (calculatedPortionKcal != null) {
                     Text(
                         text = String.format(Locale.US, "Порция: %.1f ккал", calculatedPortionKcal),
@@ -1298,6 +1289,7 @@ fun ProductEditorDialog(
                                     proteinPer100 = prot100.replace(",", ".").toFloatOrNull() ?: 0f,
                                     fatPer100 = fat100.replace(",", ".").toFloatOrNull() ?: 0f,
                                     carbsPer100 = carbs100.replace(",", ".").toFloatOrNull() ?: 0f,
+                            fiberPer100 = fiber100.replace(",", ".").toFloatOrNull() ?: 0f,
                                     portionWeightGrams = portionGrams.replace(",", ".").toFloatOrNull(),
                                     photoPath = photoPath,
                                     extraNutrients = Product.nutrientsToJson(nutrientsList),
@@ -1324,18 +1316,22 @@ fun SettingsDialog(
     val savedNorms by vm.nutrientNorms.collectAsState()
     val editableNorms = remember { mutableStateListOf<NutrientNorm>().apply { addAll(savedNorms) } }
 
-    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+    val exportZipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         uri?.let {
-            vm.exportToCsvUri(it) { ok ->
-                Toast.makeText(context, if (ok) "База выгружена в CSV" else "Ошибка экспорта", Toast.LENGTH_SHORT).show()
+            vm.exportFullBackupZip(it) { ok, count ->
+                Toast.makeText(
+                    context,
+                    if (ok) "Полная база с фото сохранена ($count шт.)" else "Ошибка экспорта ZIP",
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }
     }
 
-    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val importZipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let {
-            vm.importFromCsvUri(it) { count ->
-                Toast.makeText(context, "Обновлено продуктов: $count", Toast.LENGTH_SHORT).show()
+            vm.importFullBackupZip(it) { count ->
+                Toast.makeText(context, "Восстановлено продуктов с фото: $count", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -1426,14 +1422,14 @@ fun SettingsDialog(
                 }
 
                 Spacer(Modifier.height(12.dp))
-                Text("Синхронизация базы (Google Таблицы):", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text("Перенос базы на другой телефон (с фото и рецептами):", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { exportLauncher.launch("food_database.csv") }, modifier = Modifier.weight(1f)) {
-                        Text("Экспорт CSV", fontSize = 12.sp)
+                    OutlinedButton(onClick = { exportZipLauncher.launch("foodtracker_backup.zip") }, modifier = Modifier.weight(1f)) {
+                        Text("Экспорт ZIP", fontSize = 12.sp)
                     }
-                    OutlinedButton(onClick = { importLauncher.launch(arrayOf("text/csv", "*/*")) }, modifier = Modifier.weight(1f)) {
-                        Text("Импорт CSV", fontSize = 12.sp)
+                    OutlinedButton(onClick = { importZipLauncher.launch(arrayOf("application/zip", "text/csv", "*/*")) }, modifier = Modifier.weight(1f)) {
+                        Text("Импорт ZIP", fontSize = 12.sp)
                     }
                 }
 

@@ -21,8 +21,9 @@ data class ParsedProductData(
     val protein: Float,
     val fat: Float,
     val carbs: Float,
-    val weightGrams: Float?,
-    val photoPath: String?,
+    val fiber: Float = 0f,
+    val weightGrams: Float? = null,
+    val photoPath: String? = null,
     val nutrients: List<NutrientItem> = emptyList()
 )
 
@@ -47,7 +48,12 @@ class ProductParser(private val context: Context) {
         val fallbackTitle = sharedText.replace(Regex("https?://\\S+"), "").trim().ifBlank { "Товар по ссылке" }
 
         if (urlStr == null) {
-            return@withContext ParsedProductData(fallbackTitle, 0f, 0f, 0f, 0f, null, null, calculateRecipeNutrients(fallbackTitle))
+            return@withContext ParsedProductData(
+                name = fallbackTitle,
+                kcal = 0f, protein = 0f, fat = 0f, carbs = 0f,
+                fiber = calculateRecipeFiber(fallbackTitle),
+                nutrients = calculateRecipeNutrients(fallbackTitle)
+            )
         }
         try {
             val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
@@ -71,16 +77,25 @@ class ProductParser(private val context: Context) {
             val carbs = extractNumberRegex(plainText, "Углеводы\\s*(\\d+[.,]?\\d*)") ?: 0f
             val weight = extractWeightFromName(name)
 
-            // Извлекаем блок "Состав: ..." со страницы магазина для расчёта по ингредиентам
             val compMatcher = Pattern.compile("Состав\\s*:?\\s*([А-Яа-яЁё0-9,.;:\\s()%-]{8,450})").matcher(plainText)
             val compositionText = if (compMatcher.find()) compMatcher.group(1) ?: "" else ""
 
+            val fiber = extractNumberRegex(plainText, "(?:Пищевые волокна|Клетчатка)\\s*(\\d+[.,]?\\d*)")
+                ?: calculateRecipeFiber(name, compositionText)
             val parsedNutrients = parseNutrientsFromText(plainText).ifEmpty {
                 calculateRecipeNutrients(name, compositionText)
             }
-            ParsedProductData(name, kcal, protein, fat, carbs, weight, savedPhoto, parsedNutrients)
+            ParsedProductData(
+                name = name, kcal = kcal, protein = protein, fat = fat, carbs = carbs,
+                fiber = fiber, weightGrams = weight, photoPath = savedPhoto, nutrients = parsedNutrients
+            )
         } catch (e: Exception) {
-            ParsedProductData(fallbackTitle, 0f, 0f, 0f, 0f, extractWeightFromName(fallbackTitle), null, calculateRecipeNutrients(fallbackTitle))
+            ParsedProductData(
+                name = fallbackTitle, kcal = 0f, protein = 0f, fat = 0f, carbs = 0f,
+                fiber = calculateRecipeFiber(fallbackTitle),
+                weightGrams = extractWeightFromName(fallbackTitle),
+                nutrients = calculateRecipeNutrients(fallbackTitle)
+            )
         }
     }
 
@@ -129,7 +144,12 @@ class ProductParser(private val context: Context) {
 
         val weight = extractWeightFromName(guessedName) ?: extractNumberRegex(fullText, "(\\d+[.,]?\\d*)\\s*(?:г|гр|мл)\\b")
         val croppedPhoto = autoCropProductPhoto(bitmap)
-        ParsedProductData(guessedName, kcal, protein, fat, carbs, weight, croppedPhoto, calculateRecipeNutrients(guessedName))
+        ParsedProductData(
+            name = guessedName, kcal = kcal, protein = protein, fat = fat, carbs = carbs,
+            fiber = calculateRecipeFiber(guessedName),
+            weightGrams = weight, photoPath = croppedPhoto,
+            nutrients = calculateRecipeNutrients(guessedName)
+        )
     }
 
     suspend fun lookupBarcode(code: String): ParsedProductData = withContext(Dispatchers.IO) {
@@ -152,6 +172,8 @@ class ProductParser(private val context: Context) {
                     val imgUrl = prod.optString("image_front_url").ifBlank { prod.optString("image_url", "") }
                     val photoPath = if (imgUrl.isNotBlank()) downloadImageToStorage(imgUrl) else null
                     val ingred = prod.optString("ingredients_text_ru").ifBlank { prod.optString("ingredients_text", "") }
+                    val fiber = nutr?.optDouble("fiber_100g", -1.0)?.toFloat()?.takeIf { it >= 0f }
+                        ?: calculateRecipeFiber(pName, ingred)
 
                     val items = mutableListOf<NutrientItem>()
                     nutr?.optDouble("salt_100g", -1.0)?.toFloat()?.takeIf { it > 0f }?.let { items.add(NutrientItem("Соль", it, "г")) }
@@ -160,35 +182,26 @@ class ProductParser(private val context: Context) {
                     nutr?.optDouble("vitamin-c_100g", -1.0)?.toFloat()?.takeIf { it > 0f }?.let { items.add(NutrientItem("C", it * 1000f, "мг")) }
 
                     val finalNutrients = items.ifEmpty { calculateRecipeNutrients(pName, ingred) }
-                    return@withContext ParsedProductData("$pName ($code)", kcal, prot, fat, carbs, weight, photoPath, finalNutrients)
+                    return@withContext ParsedProductData(
+                        name = "$pName ($code)", kcal = kcal, protein = prot, fat = fat, carbs = carbs,
+                        fiber = fiber, weightGrams = weight, photoPath = photoPath, nutrients = finalNutrients
+                    )
                 }
             }
         } catch (_: Exception) {}
-        ParsedProductData("Товар (штрихкод $code)", 0f, 0f, 0f, 0f, null, null, emptyList())
+        ParsedProductData(name = "Товар (штрихкод $code)", kcal = 0f, protein = 0f, fat = 0f, carbs = 0f)
     }
-    // Химический состав 100 г базового сырья (по таблицам Скурихина / USDA)
     private data class RawProfile(
-        val salt: Float = 0f,     // г
-        val ca: Float = 0f,       // Кальций, мг
-        val fe: Float = 0f,       // Железо, мг
-        val mg: Float = 0f,       // Магний, мг
-        val k: Float = 0f,        // Калий, мг
-        val p: Float = 0f,        // Фосфор, мг
-        val vitC: Float = 0f,     // Витамин C, мг
-        val vitD: Float = 0f,     // Витамин D, мкг
-        val vitB1: Float = 0f,    // Витамин B1, мг
-        val vitB2: Float = 0f,    // Витамин B2, мг
-        val vitB6: Float = 0f,    // Витамин B6, мг
-        val vitB12: Float = 0f,   // Витамин B12, мкг
-        val vitE: Float = 0f      // Витамин E, мг
+        val salt: Float = 0f, val ca: Float = 0f, val fe: Float = 0f, val mg: Float = 0f,
+        val k: Float = 0f, val p: Float = 0f, val vitC: Float = 0f, val vitD: Float = 0f,
+        val vitB1: Float = 0f, val vitB2: Float = 0f, val vitB6: Float = 0f, val vitB12: Float = 0f, val vitE: Float = 0f
     )
 
     private val rawIngredientsDb: List<Pair<List<String>, RawProfile>> = listOf(
         listOf("соль", "поваренн") to RawProfile(salt = 98f),
-        // Крупы, мука, бобовые
         listOf("мука овсян", "овсян", "геркулес") to RawProfile(salt = 0.01f, ca = 52f, fe = 3.6f, mg = 129f, k = 362f, p = 361f, vitB1 = 0.49f, vitB2 = 0.11f, vitE = 1.5f),
-        listOf("мука пшенич", "мука в/с", "мука высшего", "макарон", "спагетти", "лапша") to RawProfile(salt = 0.01f, ca = 18f, fe = 1.2f, mg = 16f, k = 122f, p = 86f, vitB1 = 0.17f, vitB2 = 0.04f, vitE = 0.5f),
         listOf("цельнозерн", "отруб", "зернов") to RawProfile(salt = 0.01f, ca = 38f, fe = 3.6f, mg = 115f, k = 360f, p = 320f, vitB1 = 0.45f, vitB2 = 0.15f, vitB6 = 0.34f, vitE = 1.2f),
+        listOf("мука пшенич", "мука в/с", "мука высшего", "макарон", "спагетти", "лапша") to RawProfile(salt = 0.01f, ca = 18f, fe = 1.2f, mg = 16f, k = 122f, p = 86f, vitB1 = 0.17f, vitB2 = 0.04f, vitE = 0.5f),
         listOf("мука ржан", "ржан") to RawProfile(salt = 0.01f, ca = 34f, fe = 2.7f, mg = 60f, k = 270f, p = 180f, vitB1 = 0.25f, vitB2 = 0.10f, vitB6 = 0.26f),
         listOf("греч") to RawProfile(salt = 0.01f, ca = 20f, fe = 6.7f, mg = 200f, k = 380f, p = 298f, vitB1 = 0.43f, vitB2 = 0.20f, vitB6 = 0.4f),
         listOf("пшен") to RawProfile(salt = 0.01f, ca = 27f, fe = 2.7f, mg = 83f, k = 211f, p = 233f, vitB1 = 0.42f, vitB2 = 0.04f, vitB6 = 0.52f),
@@ -196,7 +209,6 @@ class ProductParser(private val context: Context) {
         listOf("перлов", "ячмен", "ячнев") to RawProfile(salt = 0.01f, ca = 38f, fe = 1.8f, mg = 40f, k = 172f, p = 323f, vitB1 = 0.12f, vitB2 = 0.06f),
         listOf("булгур", "кус-кус", "кускус", "манк", "манн") to RawProfile(salt = 0.01f, ca = 25f, fe = 1.8f, mg = 45f, k = 210f, p = 150f, vitB1 = 0.20f, vitB2 = 0.05f),
         listOf("горох", "чечевиц", "фасол", "нут") to RawProfile(salt = 0.02f, ca = 85f, fe = 6.5f, mg = 105f, k = 870f, p = 330f, vitB1 = 0.70f, vitB2 = 0.18f, vitB6 = 0.45f),
-        // Фрукты, цитрусовые, ягоды, сухофрукты
         listOf("мандарин", "апельсин", "грейпфрут", "помело", "лимон", "лайм") to RawProfile(salt = 0.01f, ca = 35f, fe = 0.2f, mg = 12f, k = 166f, p = 20f, vitC = 38f, vitB1 = 0.06f, vitB6 = 0.06f),
         listOf("яблок") to RawProfile(salt = 0.01f, ca = 16f, fe = 2.2f, mg = 9f, k = 278f, p = 11f, vitC = 10f),
         listOf("банан") to RawProfile(salt = 0.01f, ca = 8f, fe = 0.6f, mg = 42f, k = 348f, p = 28f, vitC = 10f, vitB6 = 0.38f),
@@ -208,7 +220,6 @@ class ProductParser(private val context: Context) {
         listOf("кураг", "урюк", "абрикос") to RawProfile(salt = 0.02f, ca = 55f, fe = 3.2f, mg = 48f, k = 1160f, p = 108f, vitC = 4f, vitE = 4.3f),
         listOf("чернослив", "слив") to RawProfile(salt = 0.01f, ca = 43f, fe = 1.5f, mg = 41f, k = 732f, p = 69f, vitB6 = 0.20f, vitE = 0.8f),
         listOf("финик", "инжир") to RawProfile(salt = 0.01f, ca = 64f, fe = 1.5f, mg = 54f, k = 696f, p = 62f, vitB6 = 0.25f),
-        // Овощи, зелень, грибы, оливки
         listOf("оливк", "маслин") to RawProfile(salt = 2.1f, ca = 88f, fe = 3.3f, mg = 4f, k = 8f, p = 3f, vitE = 1.65f),
         listOf("картоф") to RawProfile(salt = 0.02f, ca = 10f, fe = 0.9f, mg = 23f, k = 568f, p = 58f, vitC = 14f, vitB6 = 0.3f),
         listOf("брокколи") to RawProfile(salt = 0.08f, ca = 47f, fe = 0.7f, mg = 21f, k = 316f, p = 66f, vitC = 89f, vitB1 = 0.07f, vitB2 = 0.12f, vitB6 = 0.18f, vitE = 0.8f),
@@ -228,7 +239,6 @@ class ProductParser(private val context: Context) {
         listOf("кабач", "баклажан", "тыкв") to RawProfile(salt = 0.01f, ca = 20f, fe = 0.5f, mg = 15f, k = 230f, p = 25f, vitC = 12f),
         listOf("авокадо") to RawProfile(salt = 0.02f, ca = 12f, fe = 0.6f, mg = 29f, k = 485f, p = 52f, vitC = 10f, vitE = 2.1f, vitB6 = 0.26f),
         listOf("гриб", "шампиньон", "вешенк", "белые") to RawProfile(salt = 0.02f, ca = 8f, fe = 1.0f, mg = 12f, k = 350f, p = 110f, vitB2 = 0.40f, vitD = 0.5f),
-        // Молочные продукты, яйца, мясо, рыба
         listOf("творог") to RawProfile(salt = 0.10f, ca = 150f, fe = 0.4f, mg = 23f, k = 112f, p = 215f, vitB2 = 0.27f, vitB12 = 1.0f),
         listOf("сыр") to RawProfile(salt = 1.8f, ca = 780f, fe = 0.7f, mg = 35f, k = 100f, p = 500f, vitB2 = 0.35f, vitB12 = 1.5f),
         listOf("молок", "сливки", "кефир", "йогурт", "ряженк", "сметан") to RawProfile(salt = 0.12f, ca = 120f, fe = 0.1f, mg = 14f, k = 146f, p = 92f, vitB2 = 0.15f, vitB12 = 0.4f),
@@ -236,7 +246,6 @@ class ProductParser(private val context: Context) {
         listOf("куриц", "индейк", "грудк", "филе", "птиц") to RawProfile(salt = 0.18f, ca = 15f, fe = 1.3f, mg = 25f, k = 290f, p = 200f, vitB6 = 0.5f, vitB12 = 0.4f),
         listOf("говядин", "свинин", "мяс", "фарш", "телятин", "печен") to RawProfile(salt = 0.16f, ca = 10f, fe = 2.5f, mg = 22f, k = 315f, p = 190f, vitB1 = 0.12f, vitB6 = 0.4f, vitB12 = 2.4f),
         listOf("рыб", "лосос", "семг", "форел", "тунец", "треск", "скумбр", "сельд", "минтай", "креветк", "кальмар") to RawProfile(salt = 0.20f, ca = 25f, fe = 0.8f, mg = 30f, k = 330f, p = 230f, vitD = 10.5f, vitB6 = 0.45f, vitB12 = 3.5f),
-        // Сладости, орехи, масла, прочее
         listOf("сахар", "патока", "сироп", "глюкоз", "фруктоз") to RawProfile(),
         listOf("мед", "мёд") to RawProfile(salt = 0.01f, ca = 6f, fe = 0.4f, mg = 2f, k = 52f, vitB2 = 0.04f, vitB6 = 0.02f),
         listOf("масло сливоч", "сливочн") to RawProfile(salt = 0.15f, ca = 24f, p = 30f, vitD = 1.3f, vitE = 1.0f),
@@ -246,7 +255,6 @@ class ProductParser(private val context: Context) {
         listOf("вода", "бульон") to RawProfile()
     )
 
-    // Классические рецептуры (массовые доли ингредиентов в готовом блюде, сумма <= 1.0)
     private fun getClassicRecipeWeights(productName: String): List<Pair<String, Float>>? {
         val l = productName.lowercase()
         return when {
@@ -280,58 +288,59 @@ class ProductParser(private val context: Context) {
         }
     }
 
+    fun calculateRecipeFiber(name: String, compositionText: String = ""): Float {
+        val l = (name + " " + compositionText).lowercase()
+        return when {
+            listOf("отруб").any { l.contains(it) } -> 42.0f
+            listOf("горох", "чечевиц", "фасол", "нут").any { l.contains(it) } -> 11.5f
+            listOf("греч", "овсян", "геркулес", "перлов", "булгур", "цельнозерн").any { l.contains(it) } -> 9.5f
+            listOf("орех", "миндал", "фундук", "грецк", "арахис", "семеч").any { l.contains(it) } -> 8.5f
+            listOf("изюм", "кураг", "чернослив", "финик", "инжир").any { l.contains(it) } -> 7.5f
+            listOf("хлеб", "ржан", "бородин").any { l.contains(it) } -> 5.5f
+            listOf("пшен", "рис", "макарон", "мука").any { l.contains(it) } -> 3.2f
+            listOf("брокколи", "капуст", "морков", "свекл", "яблок", "банан", "груш", "мандарин", "апельсин", "ягод", "киви", "авокадо", "оливк").any { l.contains(it) } -> 2.6f
+            listOf("картоф", "томат", "помидор", "огур", "перец", "лук", "гриб").any { l.contains(it) } -> 1.6f
+            listOf("айсберг", "фриллис", "салат", "шпинат", "руккол").any { l.contains(it) } -> 1.4f
+            else -> 0f
+        }
+    }
+
     fun calculateRecipeNutrients(name: String, compositionText: String = ""): List<NutrientItem> {
         val weightedIngredients = mutableListOf<Pair<RawProfile, Float>>()
 
-        // 1. Если есть текст "Состав: ...", разбираем ингредиенты в порядке убывания массовой доли
         if (compositionText.isNotBlank()) {
-            val tokens = compositionText.split(",", ";", "(", ")")
-                .map { it.trim().lowercase() }
-                .filter { it.length >= 3 }
-                .take(10)
-
+            val tokens = compositionText.split(",", ";", "(", ")").map { it.trim().lowercase() }.filter { it.length >= 3 }.take(10)
             val matched = tokens.mapNotNull { token ->
                 val prof = rawIngredientsDb.firstOrNull { (keys, _) -> keys.any { k -> token.contains(k) } }?.second
                 if (prof != null) token to prof else null
             }
-
             if (matched.size >= 2) {
-                // Убывающие веса по закону маркировки составов (например, 1/1, 1/2, 1/3...)
-                val rawWeights = matched.mapIndexed { idx, (tok, _) ->
-                    if (tok.contains("соль")) 0.008f else 1.0f / (idx + 1.2f)
-                }
+                val rawWeights = matched.mapIndexed { idx, (tok, _) -> if (tok.contains("соль")) 0.008f else 1.0f / (idx + 1.2f) }
                 val nonSaltSum = rawWeights.filterIndexed { i, _ -> !matched[i].first.contains("соль") }.sum()
                 val saltTotal = rawWeights.filterIndexed { i, _ -> matched[i].first.contains("соль") }.sum()
                 val scaleFactor = if (nonSaltSum > 0f) (1.0f - saltTotal) / nonSaltSum else 1.0f
-
                 matched.forEachIndexed { idx, (tok, prof) ->
-                    val w = if (tok.contains("соль")) rawWeights[idx] else rawWeights[idx] * scaleFactor
-                    weightedIngredients.add(prof to w)
+                    weightedIngredients.add(prof to (if (tok.contains("соль")) rawWeights[idx] else rawWeights[idx] * scaleFactor))
                 }
             }
         }
 
-        // 2. Если состава нет, проверяем классическую рецептуру сложного продукта
         if (weightedIngredients.isEmpty()) {
-            val recipe = getClassicRecipeWeights(name)
-            if (recipe != null) {
-                for ((ingKey, share) in recipe) {
-                    val prof = rawIngredientsDb.firstOrNull { (keys, _) -> keys.any { k -> ingKey.contains(k) || k.contains(ingKey) } }?.second
-                    if (prof != null) weightedIngredients.add(prof to share)
-                }
+            getClassicRecipeWeights(name)?.forEach { (ingKey, share) ->
+                val prof = rawIngredientsDb.firstOrNull { (keys, _) -> keys.any { k -> ingKey.contains(k) || k.contains(ingKey) } }?.second
+                if (prof != null) weightedIngredients.add(prof to share)
             }
         }
 
-        // 3. Если это монопродукт (например, просто "Творог", "Гречка", "Куриная грудка") — 100% одного профиля
         if (weightedIngredients.isEmpty()) {
             val lower = name.lowercase()
-            val singleProf = rawIngredientsDb.firstOrNull { (keys, _) -> keys.any { k -> lower.contains(k) } }?.second
-            if (singleProf != null) weightedIngredients.add(singleProf to 1.0f)
+            rawIngredientsDb.firstOrNull { (keys, _) -> keys.any { k -> lower.contains(k) } }?.second?.let {
+                weightedIngredients.add(it to 1.0f)
+            }
         }
 
         if (weightedIngredients.isEmpty()) return emptyList()
 
-        // Суммируем вклад каждого ингредиента пропорционально его доле
         var salt = 0f; var ca = 0f; var fe = 0f; var mg = 0f; var k = 0f; var p = 0f
         var vitC = 0f; var vitD = 0f; var vitB1 = 0f; var vitB2 = 0f; var vitB6 = 0f; var vitB12 = 0f; var vitE = 0f
 
