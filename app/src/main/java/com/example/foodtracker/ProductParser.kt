@@ -242,53 +242,53 @@ class ProductParser(private val context: Context) {
         ParsedProductData(name = "Товар (штрихкод $code)", kcal = 0f, protein = 0f, fat = 0f, carbs = 0f)
     }
     private data class RawProfile(
-        val salt: Float = 0f, val ca: Float = 0f, val fe: Float = 0f, val mg: Float = 0f,
+        val fiber: Float = 0f, val salt: Float = 0f, val ca: Float = 0f, val fe: Float = 0f, val mg: Float = 0f,
         val k: Float = 0f, val p: Float = 0f, val vitC: Float = 0f, val vitD: Float = 0f,
         val vitB1: Float = 0f, val vitB2: Float = 0f, val vitB6: Float = 0f, val vitB12: Float = 0f, val vitE: Float = 0f
     )
 
     private val rawIngredientsDb: List<Pair<List<String>, RawProfile>> = listOf(
         listOf("соль", "поваренн") to RawProfile(salt = 98f),
-        listOf("мука овсян", "овсян", "геркулес") to RawProfile(salt = 0.01f, ca = 52f, fe = 3.6f, mg = 129f, k = 362f, p = 361f, vitB1 = 0.49f, vitB2 = 0.11f, vitE = 1.5f),
-        listOf("цельнозерн", "отруб", "зернов") to RawProfile(salt = 0.01f, ca = 38f, fe = 3.6f, mg = 115f, k = 360f, p = 320f, vitB1 = 0.45f, vitB2 = 0.15f, vitB6 = 0.34f, vitE = 1.2f),
-        listOf("мука пшенич", "мука в/с", "мука высшего", "макарон", "спагетти", "лапша") to RawProfile(salt = 0.01f, ca = 18f, fe = 1.2f, mg = 16f, k = 122f, p = 86f, vitB1 = 0.17f, vitB2 = 0.04f, vitE = 0.5f),
-        listOf("мука ржан", "ржан") to RawProfile(salt = 0.01f, ca = 34f, fe = 2.7f, mg = 60f, k = 270f, p = 180f, vitB1 = 0.25f, vitB2 = 0.10f, vitB6 = 0.26f),
-        listOf("греч") to RawProfile(salt = 0.01f, ca = 20f, fe = 6.7f, mg = 200f, k = 380f, p = 298f, vitB1 = 0.43f, vitB2 = 0.20f, vitB6 = 0.4f),
-        listOf("пшен") to RawProfile(salt = 0.01f, ca = 27f, fe = 2.7f, mg = 83f, k = 211f, p = 233f, vitB1 = 0.42f, vitB2 = 0.04f, vitB6 = 0.52f),
-        listOf("рис") to RawProfile(salt = 0.01f, ca = 10f, fe = 1.0f, mg = 35f, k = 100f, p = 115f, vitB1 = 0.08f),
-        listOf("перлов", "ячмен", "ячнев") to RawProfile(salt = 0.01f, ca = 38f, fe = 1.8f, mg = 40f, k = 172f, p = 323f, vitB1 = 0.12f, vitB2 = 0.06f),
-        listOf("булгур", "кус-кус", "кускус", "манк", "манн") to RawProfile(salt = 0.01f, ca = 25f, fe = 1.8f, mg = 45f, k = 210f, p = 150f, vitB1 = 0.20f, vitB2 = 0.05f),
-        listOf("горох", "чечевиц", "фасол", "нут") to RawProfile(salt = 0.02f, ca = 85f, fe = 6.5f, mg = 105f, k = 870f, p = 330f, vitB1 = 0.70f, vitB2 = 0.18f, vitB6 = 0.45f),
-        listOf("мандарин", "апельсин", "грейпфрут", "помело", "лимон", "лайм") to RawProfile(salt = 0.01f, ca = 35f, fe = 0.2f, mg = 12f, k = 166f, p = 20f, vitC = 38f, vitB1 = 0.06f, vitB6 = 0.06f),
-        listOf("яблок") to RawProfile(salt = 0.01f, ca = 16f, fe = 2.2f, mg = 9f, k = 278f, p = 11f, vitC = 10f),
-        listOf("банан") to RawProfile(salt = 0.01f, ca = 8f, fe = 0.6f, mg = 42f, k = 348f, p = 28f, vitC = 10f, vitB6 = 0.38f),
-        listOf("груш") to RawProfile(salt = 0.01f, ca = 19f, fe = 2.3f, mg = 12f, k = 155f, p = 16f, vitC = 5f),
-        listOf("виноград") to RawProfile(salt = 0.01f, ca = 30f, fe = 0.6f, mg = 17f, k = 255f, p = 22f, vitC = 6f, vitB6 = 0.09f),
-        listOf("киви") to RawProfile(salt = 0.01f, ca = 40f, fe = 0.8f, mg = 25f, k = 300f, p = 34f, vitC = 92f, vitE = 1.5f),
-        listOf("клубник", "малин", "черник", "смородин", "вишн", "черешн", "клюкв", "брусник", "ягод") to RawProfile(salt = 0.01f, ca = 30f, fe = 1.0f, mg = 18f, k = 170f, p = 25f, vitC = 45f),
-        listOf("изюм") to RawProfile(salt = 0.03f, ca = 62f, fe = 2.6f, mg = 42f, k = 749f, p = 101f, vitB1 = 0.11f, vitB2 = 0.12f, vitB6 = 0.17f),
-        listOf("кураг", "урюк", "абрикос") to RawProfile(salt = 0.02f, ca = 55f, fe = 3.2f, mg = 48f, k = 1160f, p = 108f, vitC = 4f, vitE = 4.3f),
-        listOf("чернослив", "слив") to RawProfile(salt = 0.01f, ca = 43f, fe = 1.5f, mg = 41f, k = 732f, p = 69f, vitB6 = 0.20f, vitE = 0.8f),
-        listOf("финик", "инжир") to RawProfile(salt = 0.01f, ca = 64f, fe = 1.5f, mg = 54f, k = 696f, p = 62f, vitB6 = 0.25f),
-        listOf("оливк", "маслин") to RawProfile(salt = 2.1f, ca = 88f, fe = 3.3f, mg = 4f, k = 8f, p = 3f, vitE = 1.65f),
-        listOf("картоф") to RawProfile(salt = 0.02f, ca = 10f, fe = 0.9f, mg = 23f, k = 568f, p = 58f, vitC = 14f, vitB6 = 0.3f),
-        listOf("брокколи") to RawProfile(salt = 0.08f, ca = 47f, fe = 0.7f, mg = 21f, k = 316f, p = 66f, vitC = 89f, vitB1 = 0.07f, vitB2 = 0.12f, vitB6 = 0.18f, vitE = 0.8f),
-        listOf("цветн") to RawProfile(salt = 0.07f, ca = 22f, fe = 0.4f, mg = 15f, k = 299f, p = 44f, vitC = 48f, vitB6 = 0.18f),
-        listOf("пекинск") to RawProfile(salt = 0.02f, ca = 77f, fe = 0.3f, mg = 13f, k = 238f, p = 29f, vitC = 27f),
-        listOf("капуст") to RawProfile(salt = 0.03f, ca = 48f, fe = 0.6f, mg = 16f, k = 185f, p = 31f, vitC = 35f),
-        listOf("шпинат") to RawProfile(salt = 0.20f, ca = 99f, fe = 2.7f, mg = 79f, k = 558f, p = 49f, vitC = 28f, vitB2 = 0.19f, vitB6 = 0.20f, vitE = 2.0f),
-        listOf("руккол", "укроп", "петруш", "кинз", "зелен") to RawProfile(salt = 0.07f, ca = 160f, fe = 1.5f, mg = 47f, k = 369f, p = 52f, vitC = 15f, vitB2 = 0.09f),
-        listOf("фриллис", "фрилис", "батавия", "латук") to RawProfile(salt = 0.07f, ca = 36f, fe = 0.9f, mg = 13f, k = 200f, p = 29f, vitC = 9.2f, vitB1 = 0.07f, vitB2 = 0.08f, vitB6 = 0.09f, vitE = 0.22f),
-        listOf("айсберг", "салат") to RawProfile(salt = 0.03f, ca = 18f, fe = 0.4f, mg = 7f, k = 141f, p = 20f, vitC = 2.8f, vitB1 = 0.04f, vitB2 = 0.03f, vitB6 = 0.04f, vitE = 0.18f),
-        listOf("морков") to RawProfile(salt = 0.08f, ca = 27f, fe = 0.7f, mg = 38f, k = 200f, p = 55f, vitC = 5f),
-        listOf("свекл", "свёкл") to RawProfile(salt = 0.12f, ca = 37f, fe = 1.4f, mg = 22f, k = 288f, p = 43f, vitC = 10f),
-        listOf("томат", "помидор") to RawProfile(salt = 0.01f, ca = 14f, fe = 0.9f, mg = 20f, k = 290f, p = 26f, vitC = 20f),
-        listOf("огур") to RawProfile(salt = 0.01f, ca = 23f, fe = 0.6f, mg = 14f, k = 141f, p = 42f, vitC = 8f),
-        listOf("перец", "паприк") to RawProfile(salt = 0.01f, ca = 12f, fe = 0.6f, mg = 12f, k = 190f, p = 24f, vitC = 120f, vitB6 = 0.25f),
-        listOf("лук", "чеснок") to RawProfile(salt = 0.01f, ca = 31f, fe = 0.8f, mg = 14f, k = 175f, p = 58f, vitC = 10f),
-        listOf("кабач", "баклажан", "тыкв") to RawProfile(salt = 0.01f, ca = 20f, fe = 0.5f, mg = 15f, k = 230f, p = 25f, vitC = 12f),
-        listOf("авокадо") to RawProfile(salt = 0.02f, ca = 12f, fe = 0.6f, mg = 29f, k = 485f, p = 52f, vitC = 10f, vitE = 2.1f, vitB6 = 0.26f),
-        listOf("гриб", "шампиньон", "вешенк", "белые") to RawProfile(salt = 0.02f, ca = 8f, fe = 1.0f, mg = 12f, k = 350f, p = 110f, vitB2 = 0.40f, vitD = 0.5f),
+        listOf("мука овсян", "овсян", "геркулес") to RawProfile(fiber = 10.0f, salt = 0.01f, ca = 52f, fe = 3.6f, mg = 129f, k = 362f, p = 361f, vitB1 = 0.49f, vitB2 = 0.11f, vitE = 1.5f),
+        listOf("цельнозерн", "отруб", "зернов") to RawProfile(fiber = 12.5f, salt = 0.01f, ca = 38f, fe = 3.6f, mg = 115f, k = 360f, p = 320f, vitB1 = 0.45f, vitB2 = 0.15f, vitB6 = 0.34f, vitE = 1.2f),
+        listOf("мука пшенич", "мука в/с", "мука высшего", "макарон", "спагетти", "лапша") to RawProfile(fiber = 3.5f, salt = 0.01f, ca = 18f, fe = 1.2f, mg = 16f, k = 122f, p = 86f, vitB1 = 0.17f, vitB2 = 0.04f, vitE = 0.5f),
+        listOf("мука ржан", "ржан") to RawProfile(fiber = 8.0f, salt = 0.01f, ca = 34f, fe = 2.7f, mg = 60f, k = 270f, p = 180f, vitB1 = 0.25f, vitB2 = 0.10f, vitB6 = 0.26f),
+        listOf("греч") to RawProfile(fiber = 11.3f, salt = 0.01f, ca = 20f, fe = 6.7f, mg = 200f, k = 380f, p = 298f, vitB1 = 0.43f, vitB2 = 0.20f, vitB6 = 0.4f),
+        listOf("пшен") to RawProfile(fiber = 3.6f, salt = 0.01f, ca = 27f, fe = 2.7f, mg = 83f, k = 211f, p = 233f, vitB1 = 0.42f, vitB2 = 0.04f, vitB6 = 0.52f),
+        listOf("рис") to RawProfile(fiber = 1.4f, salt = 0.01f, ca = 10f, fe = 1.0f, mg = 35f, k = 100f, p = 115f, vitB1 = 0.08f),
+        listOf("перлов", "ячмен", "ячнев") to RawProfile(fiber = 8.1f, salt = 0.01f, ca = 38f, fe = 1.8f, mg = 40f, k = 172f, p = 323f, vitB1 = 0.12f, vitB2 = 0.06f),
+        listOf("булгур", "кус-кус", "кускус", "манк", "манн") to RawProfile(fiber = 4.5f, salt = 0.01f, ca = 25f, fe = 1.8f, mg = 45f, k = 210f, p = 150f, vitB1 = 0.20f, vitB2 = 0.05f),
+        listOf("горох", "чечевиц", "фасол", "нут") to RawProfile(fiber = 11.5f, salt = 0.02f, ca = 85f, fe = 6.5f, mg = 105f, k = 870f, p = 330f, vitB1 = 0.70f, vitB2 = 0.18f, vitB6 = 0.45f),
+        listOf("мандарин", "апельсин", "грейпфрут", "помело", "лимон", "лайм") to RawProfile(fiber = 1.9f, salt = 0.01f, ca = 35f, fe = 0.2f, mg = 12f, k = 166f, p = 20f, vitC = 38f, vitB1 = 0.06f, vitB6 = 0.06f),
+        listOf("яблок") to RawProfile(fiber = 2.4f, salt = 0.01f, ca = 16f, fe = 2.2f, mg = 9f, k = 278f, p = 11f, vitC = 10f),
+        listOf("банан") to RawProfile(fiber = 2.6f, salt = 0.01f, ca = 8f, fe = 0.6f, mg = 42f, k = 348f, p = 28f, vitC = 10f, vitB6 = 0.38f),
+        listOf("груш") to RawProfile(fiber = 3.1f, salt = 0.01f, ca = 19f, fe = 2.3f, mg = 12f, k = 155f, p = 16f, vitC = 5f),
+        listOf("виноград") to RawProfile(fiber = 1.6f, salt = 0.01f, ca = 30f, fe = 0.6f, mg = 17f, k = 255f, p = 22f, vitC = 6f, vitB6 = 0.09f),
+        listOf("киви") to RawProfile(fiber = 3.0f, salt = 0.01f, ca = 40f, fe = 0.8f, mg = 25f, k = 300f, p = 34f, vitC = 92f, vitE = 1.5f),
+        listOf("клубник", "малин", "черник", "смородин", "вишн", "черешн", "клюкв", "брусник", "ягод") to RawProfile(fiber = 3.5f, salt = 0.01f, ca = 30f, fe = 1.0f, mg = 18f, k = 170f, p = 25f, vitC = 45f),
+        listOf("изюм") to RawProfile(fiber = 3.7f, salt = 0.03f, ca = 62f, fe = 2.6f, mg = 42f, k = 749f, p = 101f, vitB1 = 0.11f, vitB2 = 0.12f, vitB6 = 0.17f),
+        listOf("кураг", "урюк", "абрикос") to RawProfile(fiber = 7.3f, salt = 0.02f, ca = 55f, fe = 3.2f, mg = 48f, k = 1160f, p = 108f, vitC = 4f, vitE = 4.3f),
+        listOf("чернослив", "слив") to RawProfile(fiber = 7.1f, salt = 0.01f, ca = 43f, fe = 1.5f, mg = 41f, k = 732f, p = 69f, vitB6 = 0.20f, vitE = 0.8f),
+        listOf("финик", "инжир") to RawProfile(fiber = 7.5f, salt = 0.01f, ca = 64f, fe = 1.5f, mg = 54f, k = 696f, p = 62f, vitB6 = 0.25f),
+        listOf("оливк", "маслин") to RawProfile(fiber = 3.2f, salt = 2.1f, ca = 88f, fe = 3.3f, mg = 4f, k = 8f, p = 3f, vitE = 1.65f),
+        listOf("картоф") to RawProfile(fiber = 1.8f, salt = 0.02f, ca = 10f, fe = 0.9f, mg = 23f, k = 568f, p = 58f, vitC = 14f, vitB6 = 0.3f),
+        listOf("брокколи") to RawProfile(fiber = 2.6f, salt = 0.08f, ca = 47f, fe = 0.7f, mg = 21f, k = 316f, p = 66f, vitC = 89f, vitB1 = 0.07f, vitB2 = 0.12f, vitB6 = 0.18f, vitE = 0.8f),
+        listOf("цветн") to RawProfile(fiber = 2.1f, salt = 0.07f, ca = 22f, fe = 0.4f, mg = 15f, k = 299f, p = 44f, vitC = 48f, vitB6 = 0.18f),
+        listOf("пекинск") to RawProfile(fiber = 1.2f, salt = 0.02f, ca = 77f, fe = 0.3f, mg = 13f, k = 238f, p = 29f, vitC = 27f),
+        listOf("капуст") to RawProfile(fiber = 2.0f, salt = 0.03f, ca = 48f, fe = 0.6f, mg = 16f, k = 185f, p = 31f, vitC = 35f),
+        listOf("шпинат") to RawProfile(fiber = 2.2f, salt = 0.20f, ca = 99f, fe = 2.7f, mg = 79f, k = 558f, p = 49f, vitC = 28f, vitB2 = 0.19f, vitB6 = 0.20f, vitE = 2.0f),
+        listOf("руккол", "укроп", "петруш", "кинз", "зелен") to RawProfile(fiber = 2.1f, salt = 0.07f, ca = 160f, fe = 1.5f, mg = 47f, k = 369f, p = 52f, vitC = 15f, vitB2 = 0.09f),
+        listOf("фриллис", "фрилис", "батавия", "латук") to RawProfile(fiber = 1.5f, salt = 0.07f, ca = 36f, fe = 0.9f, mg = 13f, k = 200f, p = 29f, vitC = 9.2f, vitB1 = 0.07f, vitB2 = 0.08f, vitB6 = 0.09f, vitE = 0.22f),
+        listOf("айсберг", "салат") to RawProfile(fiber = 1.2f, salt = 0.03f, ca = 18f, fe = 0.4f, mg = 7f, k = 141f, p = 20f, vitC = 2.8f, vitB1 = 0.04f, vitB2 = 0.03f, vitB6 = 0.04f, vitE = 0.18f),
+        listOf("морков") to RawProfile(fiber = 2.8f, salt = 0.08f, ca = 27f, fe = 0.7f, mg = 38f, k = 200f, p = 55f, vitC = 5f),
+        listOf("свекл", "свёкл") to RawProfile(fiber = 2.5f, salt = 0.12f, ca = 37f, fe = 1.4f, mg = 22f, k = 288f, p = 43f, vitC = 10f),
+        listOf("томат", "помидор") to RawProfile(fiber = 1.4f, salt = 0.01f, ca = 14f, fe = 0.9f, mg = 20f, k = 290f, p = 26f, vitC = 20f),
+        listOf("огур") to RawProfile(fiber = 0.8f, salt = 0.01f, ca = 23f, fe = 0.6f, mg = 14f, k = 141f, p = 42f, vitC = 8f),
+        listOf("перец", "паприк") to RawProfile(fiber = 1.7f, salt = 0.01f, ca = 12f, fe = 0.6f, mg = 12f, k = 190f, p = 24f, vitC = 120f, vitB6 = 0.25f),
+        listOf("лук", "чеснок") to RawProfile(fiber = 1.7f, salt = 0.01f, ca = 31f, fe = 0.8f, mg = 14f, k = 175f, p = 58f, vitC = 10f),
+        listOf("кабач", "баклажан", "тыкв") to RawProfile(fiber = 1.5f, salt = 0.01f, ca = 20f, fe = 0.5f, mg = 15f, k = 230f, p = 25f, vitC = 12f),
+        listOf("авокадо") to RawProfile(fiber = 6.7f, salt = 0.02f, ca = 12f, fe = 0.6f, mg = 29f, k = 485f, p = 52f, vitC = 10f, vitE = 2.1f, vitB6 = 0.26f),
+        listOf("гриб", "шампиньон", "вешенк", "белые") to RawProfile(fiber = 1.5f, salt = 0.02f, ca = 8f, fe = 1.0f, mg = 12f, k = 350f, p = 110f, vitB2 = 0.40f, vitD = 0.5f),
         listOf("творог") to RawProfile(salt = 0.10f, ca = 150f, fe = 0.4f, mg = 23f, k = 112f, p = 215f, vitB2 = 0.27f, vitB12 = 1.0f),
         listOf("сыр") to RawProfile(salt = 1.8f, ca = 780f, fe = 0.7f, mg = 35f, k = 100f, p = 500f, vitB2 = 0.35f, vitB12 = 1.5f),
         listOf("молок", "сливки", "кефир", "йогурт", "ряженк", "сметан") to RawProfile(salt = 0.12f, ca = 120f, fe = 0.1f, mg = 14f, k = 146f, p = 92f, vitB2 = 0.15f, vitB12 = 0.4f),
@@ -300,8 +300,8 @@ class ProductParser(private val context: Context) {
         listOf("мед", "мёд") to RawProfile(salt = 0.01f, ca = 6f, fe = 0.4f, mg = 2f, k = 52f, vitB2 = 0.04f, vitB6 = 0.02f),
         listOf("масло сливоч", "сливочн") to RawProfile(salt = 0.15f, ca = 24f, p = 30f, vitD = 1.3f, vitE = 1.0f),
         listOf("масло растит", "подсолнеч", "оливковое масло", "рапсов", "маргарин") to RawProfile(vitE = 42f),
-        listOf("какао", "шоколад") to RawProfile(salt = 0.05f, ca = 80f, fe = 11.0f, mg = 230f, k = 650f, p = 350f, vitB2 = 0.15f),
-        listOf("орех", "миндал", "фундук", "грецк", "арахис", "семеч", "кешью", "фисташ") to RawProfile(salt = 0.01f, ca = 110f, fe = 3.5f, mg = 210f, k = 620f, p = 450f, vitE = 15f, vitB1 = 0.45f),
+        listOf("какао", "шоколад") to RawProfile(fiber = 7.0f, salt = 0.05f, ca = 80f, fe = 11.0f, mg = 230f, k = 650f, p = 350f, vitB2 = 0.15f),
+        listOf("орех", "миндал", "фундук", "грецк", "арахис", "семеч", "кешью", "фисташ") to RawProfile(fiber = 8.5f, salt = 0.01f, ca = 110f, fe = 3.5f, mg = 210f, k = 620f, p = 450f, vitE = 15f, vitB1 = 0.45f),
         listOf("вода", "бульон") to RawProfile()
     )
 
@@ -338,24 +338,7 @@ class ProductParser(private val context: Context) {
         }
     }
 
-    fun calculateRecipeFiber(name: String, compositionText: String = ""): Float {
-        val l = (name + " " + compositionText).lowercase()
-        return when {
-            listOf("отруб").any { l.contains(it) } -> 42.0f
-            listOf("горох", "чечевиц", "фасол", "нут").any { l.contains(it) } -> 11.5f
-            listOf("греч", "овсян", "геркулес", "перлов", "булгур", "цельнозерн").any { l.contains(it) } -> 9.5f
-            listOf("орех", "миндал", "фундук", "грецк", "арахис", "семеч").any { l.contains(it) } -> 8.5f
-            listOf("изюм", "кураг", "чернослив", "финик", "инжир").any { l.contains(it) } -> 7.5f
-            listOf("хлеб", "ржан", "бородин").any { l.contains(it) } -> 5.5f
-            listOf("пшен", "рис", "макарон", "мука").any { l.contains(it) } -> 3.2f
-            listOf("брокколи", "капуст", "морков", "свекл", "яблок", "банан", "груш", "мандарин", "апельсин", "ягод", "киви", "авокадо", "оливк").any { l.contains(it) } -> 2.6f
-            listOf("картоф", "томат", "помидор", "огур", "перец", "лук", "гриб").any { l.contains(it) } -> 1.6f
-            listOf("айсберг", "фриллис", "салат", "шпинат", "руккол").any { l.contains(it) } -> 1.4f
-            else -> 0f
-        }
-    }
-
-    fun calculateRecipeNutrients(name: String, compositionText: String = ""): List<NutrientItem> {
+    private fun resolveWeightedIngredients(name: String, compositionText: String = ""): List<Pair<RawProfile, Float>> {
         val weightedIngredients = mutableListOf<Pair<RawProfile, Float>>()
 
         if (compositionText.isNotBlank()) {
@@ -388,7 +371,18 @@ class ProductParser(private val context: Context) {
                 weightedIngredients.add(it to 1.0f)
             }
         }
+        return weightedIngredients
+    }
 
+    fun calculateRecipeFiber(name: String, compositionText: String = ""): Float {
+        val weighted = resolveWeightedIngredients(name, compositionText)
+        if (weighted.isEmpty()) return 0f
+        val sum = weighted.sumOf { (prof, w) -> (prof.fiber * w).toDouble() }.toFloat()
+        return (sum * 10f).roundToInt() / 10f
+    }
+
+    fun calculateRecipeNutrients(name: String, compositionText: String = ""): List<NutrientItem> {
+        val weightedIngredients = resolveWeightedIngredients(name, compositionText)
         if (weightedIngredients.isEmpty()) return emptyList()
 
         var salt = 0f; var ca = 0f; var fe = 0f; var mg = 0f; var k = 0f; var p = 0f

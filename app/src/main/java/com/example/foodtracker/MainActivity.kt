@@ -1285,11 +1285,18 @@ fun ProductEditorDialog(
                             TextButton(
                                 onClick = {
                                     val guessed = parser.calculateRecipeNutrients(name)
+                                    val guessedFiber = parser.calculateRecipeFiber(name)
+                                    if (guessedFiber > 0f) {
+                                        fiber100 = guessedFiber.toString()
+                                    }
                                     if (guessed.isNotEmpty()) {
                                         nutrientsList.clear()
                                         nutrientsList.addAll(guessed)
-                                    } else {
+                                    }
+                                    if (guessed.isEmpty() && guessedFiber == 0f) {
                                         Toast.makeText(context, "Для этого названия нет шаблона", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        Toast.makeText(context, "Клетчатка и нутриенты заполнены!", Toast.LENGTH_SHORT).show()
                                     }
                                 },
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
