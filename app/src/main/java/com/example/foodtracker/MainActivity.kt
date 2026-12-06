@@ -948,7 +948,7 @@ fun ProductEditorDialog(
                         if (name.isNotBlank()) {
                             TextButton(
                                 onClick = {
-                                    val guessed = parser.guessNutrientsByProductName(name)
+                                    val guessed = parser.calculateRecipeNutrients(name)
                                     if (guessed.isNotEmpty()) {
                                         nutrientsList.clear()
                                         nutrientsList.addAll(guessed)
