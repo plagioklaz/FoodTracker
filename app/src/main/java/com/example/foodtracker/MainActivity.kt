@@ -554,7 +554,7 @@ fun DiaryRowItem(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(52.dp),
+                .height(58.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (item.product.photoPath != null && File(item.product.photoPath).exists()) {
@@ -562,13 +562,13 @@ fun DiaryRowItem(
                     model = File(item.product.photoPath),
                     contentDescription = item.product.name,
                     modifier = Modifier
-                        .size(52.dp),
+                        .size(58.dp),
                     contentScale = ContentScale.Crop
                 )
             } else {
                 Box(
                     modifier = Modifier
-                        .size(52.dp)
+                        .size(58.dp)
                         .background(Color(0xFFE0E0E0)),
                     contentAlignment = Alignment.Center
                 ) {
@@ -579,14 +579,15 @@ fun DiaryRowItem(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
                 verticalArrangement = Arrangement.Center
             ) {
                 Text(
                     item.product.name,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.sp,
-                    maxLines = 1,
+                    fontSize = 12.sp,
+                    lineHeight = 14.sp,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
