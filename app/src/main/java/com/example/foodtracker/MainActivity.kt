@@ -441,6 +441,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
     if (isCreatingNewProduct || editingProduct != null) {
         ProductEditorDialog(
             product = editingProduct,
+            allProducts = products,
             prefilledData = prefilledData,
             parser = vm.parser,
             autoLaunchCamera = startCameraImmediately,
@@ -748,6 +749,7 @@ fun EditDiaryEntryDialog(
 @Composable
 fun ProductEditorDialog(
     product: Product?,
+    allProducts: List<Product> = emptyList(),
     prefilledData: ParsedProductData? = null,
     parser: ProductParser,
     autoLaunchCamera: Boolean = false,
@@ -765,12 +767,65 @@ fun ProductEditorDialog(
     var carbs100 by remember { mutableStateOf(prefilledData?.carbs?.toString() ?: product?.carbsPer100?.toString() ?: "") }
     var portionGrams by remember { mutableStateOf(prefilledData?.weightGrams?.toString() ?: product?.portionWeightGrams?.toString() ?: "") }
 
-    // Динамический список отдельных полей (соль, витамины, минералы) — пустой по умолчанию, если не отпарсились
     val nutrientsList = remember {
         mutableStateListOf<NutrientItem>().apply {
             if (prefilledData != null) addAll(prefilledData.nutrients)
             else if (product != null) addAll(product.getNutrientsList())
         }
+    }
+
+    // Состав сложного блюда (рецепт из простых продуктов базы)
+    val initialRecipe = remember(product) { product?.getRecipeData() ?: (null to emptyList()) }
+    val recipeItems = remember {
+        mutableStateListOf<RecipeIngredient>().apply { addAll(initialRecipe.second) }
+    }
+    var cookedWeightText by remember {
+        mutableStateOf(initialRecipe.first?.let { if (it % 1f == 0f) it.toInt().toString() else it.toString() } ?: "")
+    }
+    var showIngredientPicker by remember { mutableStateOf(false) }
+
+    val rawTotalWeight = recipeItems.sumOf { it.weightGrams.toDouble() }.toFloat()
+
+    fun recalculateFromRecipe() {
+        if (recipeItems.isEmpty()) return
+        val finalW = cookedWeightText.replace(",", ".").toFloatOrNull()?.takeIf { it > 0f } ?: rawTotalWeight
+        if (finalW <= 0f) return
+
+        var sumKcal = 0f; var sumP = 0f; var sumF = 0f; var sumC = 0f
+        val nutrTotals = linkedMapOf<Pair<String, String>, Float>()
+
+        for (ing in recipeItems) {
+            val baseProd = allProducts.firstOrNull { it.id == ing.productId }
+                ?: allProducts.firstOrNull { it.name.equals(ing.productName, ignoreCase = true) }
+            if (baseProd != null && ing.weightGrams > 0f) {
+                val r = ing.weightGrams / 100f
+                sumKcal += baseProd.kcalPer100 * r
+                sumP += baseProd.proteinPer100 * r
+                sumF += baseProd.fatPer100 * r
+                sumC += baseProd.carbsPer100 * r
+
+                baseProd.getNutrientsList().forEach { n ->
+                    val key = n.name.trim() to n.unit.trim()
+                    nutrTotals[key] = (nutrTotals[key] ?: 0f) + (n.amountPer100 * r)
+                }
+            }
+        }
+
+        val factor = 100f / finalW
+        kcal100 = String.format(Locale.US, "%.1f", sumKcal * factor)
+        prot100 = String.format(Locale.US, "%.1f", sumP * factor)
+        fat100 = String.format(Locale.US, "%.1f", sumF * factor)
+        carbs100 = String.format(Locale.US, "%.1f", sumC * factor)
+
+        nutrientsList.clear()
+        nutrTotals.forEach { (k, totalVal) ->
+            val per100 = totalVal * factor
+            if (per100 >= 0.01f) {
+                val rounded = (per100 * 100f).toInt() / 100f
+                nutrientsList.add(NutrientItem(k.first, rounded, k.second))
+            }
+        }
+        Toast.makeText(context, "Пересчитано на 100г готового блюда!", Toast.LENGTH_SHORT).show()
     }
 
     var photoPath by remember { mutableStateOf(prefilledData?.photoPath ?: product?.photoPath) }
@@ -840,6 +895,21 @@ fun ProductEditorDialog(
             parser = parser,
             onDismiss = { showImageCropper = false },
             onImageSaved = { updatedPath -> photoPath = updatedPath; showImageCropper = false }
+        )
+    }
+
+    if (showIngredientPicker) {
+        IngredientPickerDialog(
+            products = allProducts.filter { it.id != (product?.id ?: -1) },
+            onDismiss = { showIngredientPicker = false },
+            onSelect = { selectedProd ->
+                recipeItems.add(RecipeIngredient(selectedProd.id, selectedProd.name, 100f))
+                val newRawSum = recipeItems.sumOf { it.weightGrams.toDouble() }.toFloat()
+                if (cookedWeightText.isBlank()) {
+                    cookedWeightText = newRawSum.toInt().toString()
+                }
+                showIngredientPicker = false
+            }
         )
     }
 
@@ -1020,7 +1090,105 @@ fun ProductEditorDialog(
 
                 Spacer(Modifier.height(10.dp))
 
-                // Построчная таблица соли, витаминов и минералов (появляется ТОЛЬКО если отпарсились или нажата кнопка "+ Добавить")
+                // Блок рецепта (сложное блюдо из простых продуктов базы с учётом уварки/выпечки)
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Рецепт (из базы):", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            TextButton(
+                                onClick = { showIngredientPicker = true },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                modifier = Modifier.height(28.dp)
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(2.dp))
+                                Text("Ингредиент", fontSize = 12.sp)
+                            }
+                        }
+
+                        if (recipeItems.isNotEmpty()) {
+                            recipeItems.forEachIndexed { idx, ing ->
+                                var wStr by remember(idx, ing.productId) {
+                                    mutableStateOf(if (ing.weightGrams % 1f == 0f) ing.weightGrams.toInt().toString() else ing.weightGrams.toString())
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = ing.productName,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1.5f)
+                                    )
+                                    OutlinedTextField(
+                                        value = wStr,
+                                        onValueChange = {
+                                            wStr = it
+                                            val v = it.replace(",", ".").toFloatOrNull() ?: 0f
+                                            recipeItems[idx] = ing.copy(weightGrams = v)
+                                        },
+                                        suffix = { Text("г", fontSize = 11.sp) },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        singleLine = true,
+                                        modifier = Modifier.weight(0.9f)
+                                    )
+                                    IconButton(
+                                        onClick = { recipeItems.removeAt(idx) },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(Icons.Default.Close, contentDescription = "Удалить", modifier = Modifier.size(15.dp), tint = Color.Gray)
+                                    }
+                                }
+                            }
+
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = String.format(Locale.US, "Сырая масса: %.0f г", rawTotalWeight),
+                                fontSize = 12.sp,
+                                color = Color.DarkGray
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = cookedWeightText,
+                                    onValueChange = { cookedWeightText = it },
+                                    label = { Text("Вес готового (г)", fontSize = 11.sp) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1.1f)
+                                )
+                                Button(
+                                    onClick = { recalculateFromRecipe() },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Default.Calculate, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Пересчитать", fontSize = 12.sp, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                // Построчная таблица соли, витаминов и минералов
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1133,6 +1301,7 @@ fun ProductEditorDialog(
                                     portionWeightGrams = portionGrams.replace(",", ".").toFloatOrNull(),
                                     photoPath = photoPath,
                                     extraNutrients = Product.nutrientsToJson(nutrientsList),
+                                    recipeJson = Product.recipeToJson(cookedWeightText.replace(",", ".").toFloatOrNull(), recipeItems),
                                     usageCount = product?.usageCount ?: 0,
                                     createdAt = product?.createdAt ?: System.currentTimeMillis()
                                 )
@@ -1297,4 +1466,56 @@ fun uriToBitmap(context: Context, uri: Uri): Bitmap? {
             Bitmap.createScaledBitmap(raw, (raw.width * scale).toInt(), (raw.height * scale).toInt(), true)
         } else raw
     } catch (e: Exception) { null }
+}
+
+@Composable
+fun IngredientPickerDialog(
+    products: List<Product>,
+    onDismiss: () -> Unit,
+    onSelect: (Product) -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(query, products) {
+        if (query.isBlank()) products else products.filter { it.name.contains(query, ignoreCase = true) }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Выбрать ингредиент", fontSize = 17.sp) },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp)) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Поиск продукта...", fontSize = 13.sp) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                    items(filtered) { p ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelect(p) }
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(p.name, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Text(
+                                String.format(Locale.US, "%.0f ккал", p.kcalPer100),
+                                fontSize = 12.sp,
+                                color = Color.Gray,
+                                modifier = Modifier.padding(start = 8.dp)
+                            )
+                        }
+                        HorizontalDivider(color = Color.LightGray.copy(alpha = 0.4f))
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } }
+    )
 }

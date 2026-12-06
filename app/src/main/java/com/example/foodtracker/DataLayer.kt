@@ -2,6 +2,8 @@ package com.example.foodtracker
 
 import android.content.Context
 import androidx.room.*
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 import org.json.JSONArray
 import org.json.JSONObject
@@ -9,7 +11,13 @@ import org.json.JSONObject
 data class NutrientItem(
     val name: String,
     val amountPer100: Float,
-    val unit: String // "г", "мг", "мкг"
+    val unit: String
+)
+
+data class RecipeIngredient(
+    val productId: Int,
+    val productName: String,
+    val weightGrams: Float
 )
 
 @Entity(tableName = "products")
@@ -22,7 +30,8 @@ data class Product(
     val carbsPer100: Float,
     val portionWeightGrams: Float? = null,
     val photoPath: String? = null,
-    val extraNutrients: String = "", // Хранит JSON-массив NutrientItem
+    val extraNutrients: String = "",
+    val recipeJson: String = "", // JSON: {"finalWeight": 404.0, "items": [...]}
     val usageCount: Int = 0,
     val createdAt: Long = System.currentTimeMillis()
 ) {
@@ -45,6 +54,28 @@ data class Product(
         }
     }
 
+    fun getRecipeData(): Pair<Float?, List<RecipeIngredient>> {
+        if (recipeJson.isBlank()) return null to emptyList()
+        return try {
+            val root = JSONObject(recipeJson)
+            val finalW = if (root.has("finalWeight") && !root.isNull("finalWeight")) {
+                root.getDouble("finalWeight").toFloat()
+            } else null
+            val arr = root.optJSONArray("items") ?: JSONArray()
+            val list = (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                RecipeIngredient(
+                    productId = o.getInt("id"),
+                    productName = o.getString("name"),
+                    weightGrams = o.getDouble("grams").toFloat()
+                )
+            }
+            finalW to list
+        } catch (_: Exception) {
+            null to emptyList()
+        }
+    }
+
     companion object {
         fun nutrientsToJson(list: List<NutrientItem>): String {
             val valid = list.filter { it.name.isNotBlank() && it.amountPer100 > 0f }
@@ -58,6 +89,23 @@ data class Product(
                 })
             }
             return arr.toString()
+        }
+
+        fun recipeToJson(finalWeight: Float?, items: List<RecipeIngredient>): String {
+            val valid = items.filter { it.weightGrams > 0f }
+            if (valid.isEmpty()) return ""
+            val arr = JSONArray()
+            valid.forEach { ing ->
+                arr.put(JSONObject().apply {
+                    put("id", ing.productId)
+                    put("name", ing.productName)
+                    put("grams", ing.weightGrams.toDouble())
+                })
+            }
+            return JSONObject().apply {
+                if (finalWeight != null && finalWeight > 0f) put("finalWeight", finalWeight.toDouble())
+                put("items", arr)
+            }.toString()
         }
     }
 }
@@ -119,15 +167,23 @@ interface FoodDao {
     suspend fun deleteDiaryEntry(entry: DiaryEntry)
 }
 
-@Database(entities = [Product::class, DiaryEntry::class], version = 1, exportSchema = false)
+@Database(entities = [Product::class, DiaryEntry::class], version = 2, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun foodDao(): FoodDao
 
     companion object {
         @Volatile private var INSTANCE: AppDatabase? = null
+
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE products ADD COLUMN recipeJson TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "food_tracker_db")
+                    .addMigrations(MIGRATION_1_2)
                     .build().also { INSTANCE = it }
             }
         }
