@@ -374,9 +374,9 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                         val textMeasurer = rememberTextMeasurer()
                         val density = androidx.compose.ui.platform.LocalDensity.current
                         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                            val maxRowWidthPx = constraints.maxWidth
+                            val maxRowWidthPx = (constraints.maxWidth - with(density) { 8.dp.roundToPx() }).coerceAtLeast(100)
                             val gapPx = with(density) { 4.dp.roundToPx() }
-                            val hPadPx = with(density) { 12.dp.roundToPx() }
+                            val hPadPx = with(density) { 16.dp.roundToPx() }
 
                             val packedRows = remember(summary.nutrients, nutrientDisplayMode, maxRowWidthPx) {
                                 val measured = summary.nutrients.map { item ->
@@ -388,6 +388,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                                     val wPx = textMeasurer.measure(
                                         text = annotated,
                                         style = TextStyle(fontSize = 10.sp),
+                                        softWrap = false,
                                         maxLines = 1
                                     ).size.width + hPadPx
                                     item to wPx
@@ -455,6 +456,8 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                                                 text = styledChipText,
                                                 fontSize = 10.sp,
                                                 color = if (reached) Color(0xFF1B5E20) else MaterialTheme.colorScheme.onSurface,
+                                                softWrap = false,
+                                                maxLines = 1,
                                                 modifier = Modifier
                                                     .drawBehind {
                                                         if (showNutrientProgressFill && hasNorm && progress > 0f) {
@@ -464,8 +467,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                                                             )
                                                         }
                                                     }
-                                                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                                                maxLines = 1
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
                                         }
                                     }
