@@ -609,6 +609,42 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                             modifier = Modifier.fillMaxWidth().height(8.dp)
                         )
                     }
+
+                    if (info.topSources.isNotEmpty()) {
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                        Text(
+                            text = "Топ-3 источника за день:",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        info.topSources.forEachIndexed { idx, src ->
+                            val srcValStr = if (bioActive && kotlin.math.abs(src.absorbedAmount - src.rawAmount) > 0.05f) {
+                                String.format(Locale.US, "%.1f %s (в еде: %.1f)", src.absorbedAmount, info.unit, src.rawAmount)
+                            } else {
+                                String.format(Locale.US, "%.1f %s", src.rawAmount, info.unit)
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${idx + 1}. ${src.productName}",
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                )
+                                Text(
+                                    text = srcValStr,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
                 }
             },
             confirmButton = {

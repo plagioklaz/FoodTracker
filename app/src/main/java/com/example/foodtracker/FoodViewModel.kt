@@ -62,12 +62,19 @@ data class NutrientNorm(
     val enabled: Boolean = true
 )
 
+data class NutrientSourceEntry(
+    val productName: String,
+    val absorbedAmount: Float,
+    val rawAmount: Float
+)
+
 data class DailyNutrientTotal(
     val name: String,
     val totalAmount: Float,
     val rawTotalAmount: Float,
     val dailyNorm: Float?,
-    val unit: String
+    val unit: String,
+    val topSources: List<NutrientSourceEntry> = emptyList()
 )
 
 data class DailySummary(
@@ -431,6 +438,8 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         val hasFatSynergy = dayFatTotal >= 10.0
 
         val nutrientGramsMap = linkedMapOf<String, Triple<Double, Double, String>>()
+        // Карта источников: sym -> (productId -> Triple(productName, absorbedGrams, rawGrams))
+        val sourceGramsMap = linkedMapOf<String, LinkedHashMap<Int, Triple<String, Double, Double>>>()
 
         list.forEach { item ->
             val r = item.entry.gramsConsumed / 100f
@@ -454,6 +463,16 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
                     } else {
                         nutrientGramsMap[sym] = Triple(prev.first + absorbedGrams, prev.second + rawGrams, prev.third)
                     }
+
+                    if (rawGrams > 0.0) {
+                        val prodSources = sourceGramsMap.getOrPut(sym) { linkedMapOf() }
+                        val prevSrc = prodSources[item.product.id]
+                        if (prevSrc == null) {
+                            prodSources[item.product.id] = Triple(item.product.name, absorbedGrams, rawGrams)
+                        } else {
+                            prodSources[item.product.id] = Triple(prevSrc.first, prevSrc.second + absorbedGrams, prevSrc.third + rawGrams)
+                        }
+                    }
                 }
             }
         }
@@ -465,7 +484,19 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
             val targetUnit = matchedNormObj?.unit?.trim()?.ifBlank { fallbackUnit } ?: fallbackUnit
             val convertedAbsorbed = fromGramsToUnit(absorbedGrams, targetUnit)
             val convertedRaw = fromGramsToUnit(rawGrams, targetUnit)
-            DailyNutrientTotal(sym, convertedAbsorbed, convertedRaw, matchedNormObj?.dailyNorm, targetUnit)
+
+            val top3 = sourceGramsMap[sym]?.values
+                ?.sortedByDescending { if (useBio) it.second else it.third }
+                ?.take(3)
+                ?.map { (pName, absG, rawG) ->
+                    NutrientSourceEntry(
+                        productName = pName,
+                        absorbedAmount = fromGramsToUnit(absG, targetUnit),
+                        rawAmount = fromGramsToUnit(rawG, targetUnit)
+                    )
+                } ?: emptyList()
+
+            DailyNutrientTotal(sym, convertedAbsorbed, convertedRaw, matchedNormObj?.dailyNorm, targetUnit, top3)
         }.sortedWith(compareBy({ getNutrientCategoryRank(it.name) }, { it.name.lowercase() }))
 
         DailySummary(kcal, p, f, c, totalFiber, totals)
