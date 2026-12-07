@@ -44,6 +44,13 @@ val SUPPLEMENT_CHEM_FORMS = listOf(
     SupplementChemForm("mg_aspartate_dl", "Mg DL-аспарагинат рацемат (10% Mg, L-хиральность ×0.5)", 0.10, 0.225, "Mg"),
     SupplementChemForm("mg_oxide", "Mg Оксид (60% Mg, усв. ~4%)", 0.60, 0.04, "Mg"),
     SupplementChemForm("mg_sulfate", "Mg Сульфат (10% Mg, усв. ~5%)", 0.10, 0.05, "Mg"),
+    SupplementChemForm("omega3_tg", "Омега-3 Триглицериды / TG (усв. ~90%)", 1.0, 0.90, "Омега3"),
+    SupplementChemForm("omega3_ee", "Омега-3 Этиловый эфир / EE (усв. ~60%)", 1.0, 0.60, "Омега3"),
+    SupplementChemForm("vit_d3", "Витамин D3 Холекальциферол (усв. ~85%)", 1.0, 0.85, "D"),
+    SupplementChemForm("ca_citrate", "Ca Цитрат (21% Ca, усв. ~35%)", 0.21, 0.35, "Ca"),
+    SupplementChemForm("ca_carbonate", "Ca Карбонат (40% Ca, усв. ~22%)", 0.40, 0.22, "Ca"),
+    SupplementChemForm("fe_bisglycinate", "Fe Бисглицинат хелат (усв. ~35%)", 1.0, 0.35, "Fe"),
+    SupplementChemForm("fe_sulfate", "Fe Сульфат / Фумарат (усв. ~15%)", 1.0, 0.15, "Fe"),
     SupplementChemForm("vit_e_d", "Витамин E d-альфа натуральный (L/d-хиральность 100%)", 1.0, 1.0, "E"),
     SupplementChemForm("vit_e_dl", "Витамин E dl-альфа синтетический рацемат (усв. 50%)", 1.0, 0.50, "E")
 )
@@ -216,6 +223,16 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
                 SUPPLEMENT_CHEM_FORMS.first { it.id == "mg_sulfate" }
             l.contains("dl-альфа") || l.contains("dl-alpha") || l.contains("dl-токоферол") ->
                 SUPPLEMENT_CHEM_FORMS.first { it.id == "vit_e_dl" }
+            l.contains("этилов") || l.contains("ethyl") || l.contains("ee") ->
+                SUPPLEMENT_CHEM_FORMS.first { it.id == "omega3_ee" }
+            l.contains("омега") || l.contains("omega") || l.contains("fish oil") || l.contains("рыбий жир") ->
+                SUPPLEMENT_CHEM_FORMS.first { it.id == "omega3_tg" }
+            l.contains("цитрат кальц") ->
+                SUPPLEMENT_CHEM_FORMS.first { it.id == "ca_citrate" }
+            l.contains("карбонат кальц") ->
+                SUPPLEMENT_CHEM_FORMS.first { it.id == "ca_carbonate" }
+            l.contains("бисглицинат железа") || l.contains("хелат железа") ->
+                SUPPLEMENT_CHEM_FORMS.first { it.id == "fe_bisglycinate" }
             else -> null
         }
     }
