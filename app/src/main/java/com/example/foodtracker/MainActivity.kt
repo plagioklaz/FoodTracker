@@ -374,9 +374,9 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                         val textMeasurer = rememberTextMeasurer()
                         val density = androidx.compose.ui.platform.LocalDensity.current
                         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                            val maxRowWidthPx = (constraints.maxWidth - with(density) { 8.dp.roundToPx() }).coerceAtLeast(100)
+                            val maxRowWidthPx = (constraints.maxWidth - with(density) { 16.dp.roundToPx() }).coerceAtLeast(100)
                             val gapPx = with(density) { 4.dp.roundToPx() }
-                            val hPadPx = with(density) { 16.dp.roundToPx() }
+                            val hPadPx = with(density) { 18.dp.roundToPx() }
 
                             val packedRows = remember(summary.nutrients, nutrientDisplayMode, maxRowWidthPx) {
                                 val measured = summary.nutrients.map { item ->
@@ -419,17 +419,9 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                                     rowItems.forEach { n ->
                                         val hasNorm = n.dailyNorm != null && n.dailyNorm > 0f
                                         val (chipSym, numbersStr) = formatCompactChipData(n, nutrientDisplayMode)
-                                        val styledChipText = buildAnnotatedString {
-                                            withStyle(SpanStyle(fontWeight = FontWeight.ExtraBold)) {
-                                                append("$chipSym: ")
-                                            }
-                                            withStyle(SpanStyle(fontWeight = FontWeight.Normal)) {
-                                                append(numbersStr)
-                                            }
-                                        }
-
                                         val progress = if (hasNorm) (n.totalAmount / n.dailyNorm!!).coerceIn(0f, 1f) else 0f
                                         val reached = hasNorm && n.totalAmount >= n.dailyNorm!!
+                                        val textColor = if (reached) Color(0xFF1B5E20) else MaterialTheme.colorScheme.onSurface
 
                                         val fillBrushColor = if (showNutrientProgressFill && hasNorm) {
                                             val gradColor = if (progress <= 0.5f) {
@@ -453,12 +445,8 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                                             color = baseSurfaceColor,
                                             modifier = Modifier.clickable { selectedNutrientDetail = n }
                                         ) {
-                                            Text(
-                                                text = styledChipText,
-                                                fontSize = 10.sp,
-                                                color = if (reached) Color(0xFF1B5E20) else MaterialTheme.colorScheme.onSurface,
-                                                softWrap = false,
-                                                maxLines = 1,
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
                                                 modifier = Modifier
                                                     .drawBehind {
                                                         if (showNutrientProgressFill && hasNorm && progress > 0f) {
@@ -469,7 +457,22 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                                                         }
                                                     }
                                                     .padding(horizontal = 6.dp, vertical = 2.dp)
-                                            )
+                                            ) {
+                                                Text(
+                                                    text = "$chipSym: ",
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = textColor,
+                                                    maxLines = 1
+                                                )
+                                                Text(
+                                                    text = numbersStr,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Normal,
+                                                    color = textColor,
+                                                    maxLines = 1
+                                                )
+                                            }
                                         }
                                     }
                                 }
