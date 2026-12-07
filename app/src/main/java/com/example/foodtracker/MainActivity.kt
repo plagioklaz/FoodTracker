@@ -766,7 +766,13 @@ fun ProductEditorDialog(
         if (finalW <= 0f) return
 
         var sumKcal = 0f; var sumP = 0f; var sumF = 0f; var sumC = 0f; var sumFiber = 0f
-        val nutrTotals = linkedMapOf<Pair<String, String>, Float>()
+        fun toGrams(u: String): Double = when (u.trim().lowercase()) {
+            "г", "g", "гр" -> 1.0
+            "мг", "mg" -> 0.001
+            "мкг", "mcg", "ug" -> 0.000001
+            else -> 1.0
+        }
+        val nutrGramsTotals = linkedMapOf<String, Pair<Double, String>>()
 
         for (ing in recipeItems) {
             val baseProd = allProducts.firstOrNull { it.id == ing.productId }
@@ -780,8 +786,12 @@ fun ProductEditorDialog(
                 sumFiber += baseProd.fiberPer100 * r
 
                 baseProd.getNutrientsList().forEach { n ->
-                    val key = n.name.trim() to n.unit.trim()
-                    nutrTotals[key] = (nutrTotals[key] ?: 0f) + (n.amountPer100 * r)
+                    val sym = n.name.trim()
+                    val u = n.unit.trim().ifBlank { "мг" }
+                    val gVal = (n.amountPer100 * r).toDouble() * toGrams(u)
+                    val prev = nutrGramsTotals[sym]
+                    if (prev == null) nutrGramsTotals[sym] = gVal to u
+                    else nutrGramsTotals[sym] = (prev.first + gVal) to prev.second
                 }
             }
         }
@@ -794,11 +804,13 @@ fun ProductEditorDialog(
         fiber100 = if (sumFiber > 0f) String.format(Locale.US, "%.1f", sumFiber * factor) else ""
 
         nutrientsList.clear()
-        nutrTotals.forEach { (k, totalVal) ->
-            val per100 = totalVal * factor
+        nutrGramsTotals.forEach { (sym, pair) ->
+            val (totalGrams, unit) = pair
+            val unitFactor = toGrams(unit)
+            val per100 = if (unitFactor > 0.0) ((totalGrams / unitFactor) * factor).toFloat() else 0f
             if (per100 >= 0.01f) {
                 val rounded = (per100 * 100f).toInt() / 100f
-                nutrientsList.add(NutrientItem(k.first, rounded, k.second))
+                nutrientsList.add(NutrientItem(sym, rounded, unit))
             }
         }
         Toast.makeText(context, "Пересчитано на 100г готового блюда!", Toast.LENGTH_SHORT).show()

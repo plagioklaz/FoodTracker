@@ -72,6 +72,20 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         NutrientNorm("E", 15f, "мг")
     )
 
+    private fun unitToGramsFactor(unit: String): Double {
+        return when (unit.trim().lowercase()) {
+            "г", "g", "гр" -> 1.0
+            "мг", "mg" -> 0.001
+            "мкг", "mcg", "ug" -> 0.000001
+            else -> 1.0
+        }
+    }
+
+    private fun fromGramsToUnit(grams: Double, targetUnit: String): Float {
+        val factor = unitToGramsFactor(targetUnit)
+        return if (factor > 0.0) (grams / factor).toFloat() else grams.toFloat()
+    }
+
     private fun getNutrientCategoryRank(symbol: String): Int {
         val s = symbol.trim()
         val minerals = setOf("Ca", "Cu", "Fe", "I", "K", "Mg", "Mn", "Na", "P", "Se", "Zn")
@@ -191,6 +205,9 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         val nutrientMap = linkedMapOf<Pair<String, String>, Float>()
 
         var totalFiber = 0f
+        // Ключ: короткий символ нутриента -> (сумма в граммах, первая встреченная единица измерения)
+        val nutrientGramsMap = linkedMapOf<String, Pair<Double, String>>()
+
         list.forEach { item ->
             val r = item.entry.gramsConsumed / 100f
             kcal += item.product.kcalPer100 * r
@@ -202,15 +219,24 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
             item.product.getNutrientsList().forEach { n ->
                 val sym = toShortSymbol(n.name)
                 if (!sym.equals("Клетчатка", ignoreCase = true)) {
-                    val key = sym to n.unit.trim()
-                    nutrientMap[key] = (nutrientMap[key] ?: 0f) + (n.amountPer100 * r)
+                    val u = n.unit.trim().ifBlank { "мг" }
+                    val addedGrams = (n.amountPer100 * r).toDouble() * unitToGramsFactor(u)
+                    val prev = nutrientGramsMap[sym]
+                    if (prev == null) {
+                        nutrientGramsMap[sym] = addedGrams to u
+                    } else {
+                        nutrientGramsMap[sym] = (prev.first + addedGrams) to prev.second
+                    }
                 }
             }
         }
 
-        val totals = nutrientMap.map { (k, totalVal) ->
-            val matchedNorm = norms.firstOrNull { toShortSymbol(it.name).equals(k.first, ignoreCase = true) }?.dailyNorm
-            DailyNutrientTotal(k.first, totalVal, matchedNorm, k.second)
+        val totals = nutrientGramsMap.map { (sym, pair) ->
+            val (totalGrams, fallbackUnit) = pair
+            val matchedNormObj = norms.firstOrNull { toShortSymbol(it.name).equals(sym, ignoreCase = true) }
+            val targetUnit = matchedNormObj?.unit?.trim()?.ifBlank { fallbackUnit } ?: fallbackUnit
+            val convertedTotal = fromGramsToUnit(totalGrams, targetUnit)
+            DailyNutrientTotal(sym, convertedTotal, matchedNormObj?.dailyNorm, targetUnit)
         }.sortedWith(compareBy({ getNutrientCategoryRank(it.name) }, { it.name.lowercase() }))
 
         DailySummary(kcal, p, f, c, totalFiber, totals)
