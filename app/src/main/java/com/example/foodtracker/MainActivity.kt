@@ -2140,14 +2140,11 @@ fun SettingsDialog(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (!isFiberRow) {
-                            Switch(
-                                checked = item.enabled,
-                                onCheckedChange = { editableNorms[index] = item.copy(enabled = it) },
-                                modifier = Modifier.scale(0.75f).width(42.dp).height(28.dp)
-                            )
-                        } else {
-                            Spacer(Modifier.width(42.dp))
+                        IconButton(
+                            onClick = { editableNorms.removeAt(index) },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Удалить", modifier = Modifier.size(16.dp), tint = Color(0xFFD32F2F))
                         }
                         OutlinedTextField(
                             value = item.name,
@@ -2175,11 +2172,14 @@ fun SettingsDialog(
                             singleLine = true,
                             modifier = Modifier.weight(0.6f)
                         )
-                        IconButton(
-                            onClick = { editableNorms.removeAt(index) },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(Icons.Default.Close, contentDescription = "Удалить", modifier = Modifier.size(16.dp), tint = Color.Gray)
+                        if (!isFiberRow) {
+                            Switch(
+                                checked = item.enabled,
+                                onCheckedChange = { editableNorms[index] = item.copy(enabled = it) },
+                                modifier = Modifier.scale(0.75f).width(42.dp).height(28.dp)
+                            )
+                        } else {
+                            Spacer(Modifier.width(42.dp))
                         }
                     }
                 }
