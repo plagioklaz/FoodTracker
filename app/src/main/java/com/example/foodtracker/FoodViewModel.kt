@@ -468,6 +468,36 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         DailySummary(kcal, p, f, c, totalFiber, totals)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DailySummary())
 
+    fun addQuickCalories(kcalAmount: Float, label: String = "") {
+        if (kcalAmount <= 0f) return
+        viewModelScope.launch {
+            val cleanTitle = label.trim().ifBlank { "Быстрые калории" }
+            // Ищем или создаём продукт с указанным названием и 100 ккал/100г, либо используем отдельную запись
+            val existing = dao.getAllProductsSync().firstOrNull {
+                it.name.equals(cleanTitle, ignoreCase = true) && it.kcalPer100 == 100f && it.proteinPer100 == 0f && it.fatPer100 == 0f && it.carbsPer100 == 0f
+            }
+            val prodId = existing?.id ?: dao.insertProduct(
+                Product(
+                    name = cleanTitle,
+                    kcalPer100 = 100f,
+                    proteinPer100 = 0f,
+                    fatPer100 = 0f,
+                    carbsPer100 = 0f,
+                    usageCount = -1 // не поднимаем в топ частых продуктов
+                )
+            ).toInt()
+
+            val now = Calendar.getInstance()
+            val target = Calendar.getInstance().apply {
+                timeInMillis = _selectedDateMillis.value
+                set(Calendar.HOUR_OF_DAY, now.get(Calendar.HOUR_OF_DAY))
+                set(Calendar.MINUTE, now.get(Calendar.MINUTE))
+            }
+            // При 100 ккал на 100 г количество "граммов" численно равно введённым ккал
+            dao.insertDiaryEntry(DiaryEntry(productId = prodId, gramsConsumed = kcalAmount, timestamp = target.timeInMillis))
+        }
+    }
+
     fun addFoodToDiary(product: Product, grams: Float) {
         viewModelScope.launch {
             val now = Calendar.getInstance()

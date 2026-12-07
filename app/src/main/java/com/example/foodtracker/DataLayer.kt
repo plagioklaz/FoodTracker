@@ -137,7 +137,7 @@ data class DiaryItemWithProduct(
 
 @Dao
 interface FoodDao {
-    @Query("SELECT * FROM products WHERE name LIKE '%' || :query || '%' ORDER BY usageCount DESC, createdAt DESC")
+    @Query("SELECT * FROM products WHERE name != '__QUICK_KCAL__' AND name LIKE '%' || :query || '%' ORDER BY usageCount DESC, createdAt DESC")
     fun getProductsSorted(query: String): Flow<List<Product>>
 
     @Query("SELECT * FROM products ORDER BY usageCount DESC, createdAt DESC")
