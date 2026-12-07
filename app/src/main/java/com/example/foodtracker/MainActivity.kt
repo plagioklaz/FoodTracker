@@ -254,6 +254,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
     val isParsingIncoming by vm.isParsingIncoming.collectAsState()
 
     var showDatabaseSheet by remember { mutableStateOf(false) }
+    var showQuickCaloriesDialog by remember { mutableStateOf(false) }
     var editingProduct by remember { mutableStateOf<Product?>(null) }
     var prefilledData by remember { mutableStateOf<ParsedProductData?>(null) }
     var isCreatingNewProduct by remember { mutableStateOf(false) }
@@ -534,6 +535,17 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
         )
     }
 
+    if (showQuickCaloriesDialog) {
+        QuickCaloriesDialog(
+            dateLabel = formattedDateLabel,
+            onDismiss = { showQuickCaloriesDialog = false },
+            onConfirm = { kcalVal, noteText ->
+                vm.addQuickCalories(kcalVal, noteText)
+                showQuickCaloriesDialog = false
+            }
+        )
+    }
+
     if (showDatePicker) {
         val datePickerState = rememberDatePickerState(initialSelectedDateMillis = selectedDateMillis)
         DatePickerDialog(
@@ -563,9 +575,18 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                 ) {
                     Text("База продуктов", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalIconButton(onClick = {
-                            prefilledData = null; startCameraImmediately = true; isCreatingNewProduct = true
-                        }) { Icon(Icons.Default.QrCodeScanner, contentDescription = "Сканировать штрихкод") }
+                        FilledTonalButton(
+                            onClick = {
+                                showDatabaseSheet = false
+                                showQuickCaloriesDialog = true
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.height(36.dp)
+                        ) {
+                            Icon(Icons.Default.Bolt, contentDescription = "Быстрые калории", modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(3.dp))
+                            Text("Ккал", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
                         Button(onClick = {
                             prefilledData = null; startCameraImmediately = false; isCreatingNewProduct = true
                         }) {
@@ -599,7 +620,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                         .navigationBarsPadding(),
                     contentPadding = PaddingValues(bottom = 96.dp)
                 ) {
-                    items(products) { prod ->
+                    items(products.filter { it.usageCount >= 0 }) { prod ->
                         ProductRowItem(
                             product = prod,
                             onSelectToEat = { addingToDiaryProduct = prod; showDatabaseSheet = false },
@@ -837,17 +858,21 @@ fun DiaryRowItem(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
+                val isQuickCal = item.product.usageCount < 0
                 Text(
-                    text = String.format(
-                        Locale.US,
-                        "%.0f%s • %.0f ккал (Б:%.1f Ж:%.1f У:%.1f)",
-                        item.entry.gramsConsumed,
-                        if (false) "шт" else "г",
-                        kcal,
-                        item.product.proteinPer100 * ratio,
-                        item.product.fatPer100 * ratio,
-                        item.product.carbsPer100 * ratio
-                    ),
+                    text = if (isQuickCal) {
+                        String.format(Locale.US, "%.0f ккал (быстрый ввод)", kcal)
+                    } else {
+                        String.format(
+                            Locale.US,
+                            "%.0fг • %.0f ккал (Б:%.1f Ж:%.1f У:%.1f)",
+                            item.entry.gramsConsumed,
+                            kcal,
+                            item.product.proteinPer100 * ratio,
+                            item.product.fatPer100 * ratio,
+                            item.product.carbsPer100 * ratio
+                        )
+                    },
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
@@ -2146,5 +2171,65 @@ fun IngredientPickerDialog(
         },
         confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } }
+    )
+}
+
+@Composable
+fun QuickCaloriesDialog(
+    dateLabel: String,
+    onDismiss: () -> Unit,
+    onConfirm: (Float, String) -> Unit
+) {
+    var kcalText by remember { mutableStateOf("") }
+    var noteText by remember { mutableStateOf("") }
+    val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    LaunchedEffect(Unit) {
+        delay(120)
+        focusRequester.requestFocus()
+        keyboardController?.show()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Быстрые калории ($dateLabel)", fontSize = 17.sp) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Добавление калорийности в дневник без создания карточки в базе (например, домашний торт или блюдо в гостях):",
+                    fontSize = 12.sp,
+                    color = Color.Gray,
+                    lineHeight = 15.sp
+                )
+                OutlinedTextField(
+                    value = kcalText,
+                    onValueChange = { kcalText = it },
+                    label = { Text("Калории (ккал)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester)
+                )
+                OutlinedTextField(
+                    value = noteText,
+                    onValueChange = { noteText = it },
+                    label = { Text("Название / примечание (опционально)") },
+                    placeholder = { Text("Например: Кусок торта", fontSize = 13.sp) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                val k = kcalText.replace(",", ".").toFloatOrNull() ?: 0f
+                if (k > 0f) onConfirm(k, noteText)
+            }) { Text("Добавить") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Отмена") }
+        }
     )
 }
