@@ -114,6 +114,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
     var editingDiaryItem by remember { mutableStateOf<DiaryItemWithProduct?>(null) }
     var showSettingsDialog by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
+    var selectedNutrientDetail by remember { mutableStateOf<DailyNutrientTotal?>(null) }
 
     LaunchedEffect(incomingParsedProduct) {
         incomingParsedProduct?.let { data ->
@@ -233,7 +234,8 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                                 val reached = n.dailyNorm != null && n.dailyNorm > 0f && n.totalAmount >= n.dailyNorm
                                 Surface(
                                     shape = RoundedCornerShape(6.dp),
-                                    color = if (reached) Color(0xFFC8E6C9) else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+                                    color = if (reached) Color(0xFFC8E6C9) else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                    modifier = Modifier.clickable { selectedNutrientDetail = n }
                                 ) {
                                     Text(
                                         text = normText,
@@ -285,6 +287,37 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                 }
             }
         }
+    }
+
+    selectedNutrientDetail?.let { info ->
+        AlertDialog(
+            onDismissRequest = { selectedNutrientDetail = null },
+            title = { Text("Нутриент: ${info.name}", fontSize = 17.sp) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = String.format(Locale.US, "Всего в съеденной еде: %.2f %s", info.rawTotalAmount, info.unit),
+                        fontSize = 14.sp
+                    )
+                    Text(
+                        text = String.format(Locale.US, "Реально усвоено (с учётом биодоступности): %.2f %s", info.totalAmount, info.unit),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    if (info.dailyNorm != null && info.dailyNorm > 0f) {
+                        Text(
+                            text = String.format(Locale.US, "Суточная норма: %.0f %s", info.dailyNorm, info.unit),
+                            fontSize = 13.sp,
+                            color = Color.Gray
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { selectedNutrientDetail = null }) { Text("Закрыть") }
+            }
+        )
     }
 
     if (showDatePicker) {
@@ -742,6 +775,16 @@ fun ProductEditorDialog(
     var fiber100 by remember { mutableStateOf(prefilledData?.fiber?.toString() ?: product?.fiberPer100?.takeIf { it > 0f }?.toString() ?: "") }
     var portionGrams by remember { mutableStateOf(prefilledData?.weightGrams?.toString() ?: product?.portionWeightGrams?.toString() ?: "") }
     var isPieces by remember { mutableStateOf(product?.isPieces ?: false) }
+    var selectedChemFormId by remember {
+        mutableStateOf(
+            try {
+                if (product?.recipeJson?.contains("chemFormId") == true) {
+                    org.json.JSONObject(product.recipeJson).optString("chemFormId", "elemental_direct")
+                } else "elemental_direct"
+            } catch (_: Exception) { "elemental_direct" }
+        )
+    }
+    var chemDropdownExpanded by remember { mutableStateOf(false) }
 
     val nutrientsList = remember {
         mutableStateListOf<NutrientItem>().apply {
@@ -1218,6 +1261,38 @@ fun ProductEditorDialog(
                         onCheckedChange = { isPieces = it }
                     )
                 }
+
+                if (isPieces) {
+                    val currentForm = SUPPLEMENT_CHEM_FORMS.firstOrNull { it.id == selectedChemFormId } ?: SUPPLEMENT_CHEM_FORMS.first()
+                    Box(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                        OutlinedButton(
+                            onClick = { chemDropdownExpanded = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "Форма: ${currentForm.title}",
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = chemDropdownExpanded,
+                            onDismissRequest = { chemDropdownExpanded = false }
+                        ) {
+                            SUPPLEMENT_CHEM_FORMS.forEach { form ->
+                                DropdownMenuItem(
+                                    text = { Text(form.title, fontSize = 12.sp) },
+                                    onClick = {
+                                        selectedChemFormId = form.id
+                                        chemDropdownExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
                 if (calculatedPortionKcal != null) {
                     Text(
                         text = String.format(Locale.US, "Порция: %.1f ккал", calculatedPortionKcal),
@@ -1449,7 +1524,11 @@ fun ProductEditorDialog(
                                     portionWeightGrams = portionGrams.replace(",", ".").toFloatOrNull(),
                                     photoPath = photoPath,
                                     extraNutrients = Product.nutrientsToJson(nutrientsList),
-                                    recipeJson = Product.recipeToJson(cookedWeightText.replace(",", ".").toFloatOrNull(), recipeItems),
+                                    recipeJson = if (isPieces && selectedChemFormId != "elemental_direct") {
+                                        org.json.JSONObject().apply { put("chemFormId", selectedChemFormId) }.toString()
+                                    } else {
+                                        Product.recipeToJson(cookedWeightText.replace(",", ".").toFloatOrNull(), recipeItems)
+                                    },
                                     isPieces = isPieces,
                                     usageCount = product?.usageCount ?: 0,
                                     createdAt = product?.createdAt ?: System.currentTimeMillis()
@@ -1525,7 +1604,7 @@ fun SettingsDialog(
                         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                             Text("Учёт биодоступности", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             Text(
-                                "Пересчёт усвоения в шапке: раст. Fe ×25%, раст. Омега-3 ×15%, Ca из злаков/шпината ×30%",
+                                "Пересчёт реально усвоенного в ЖКТ по всем продуктам и БАДам (учёт форм Mg, хиральности L/DL, гемового Fe, ЭПК/ДГК, синергии C и жиров)",
                                 fontSize = 11.sp,
                                 color = Color.DarkGray,
                                 lineHeight = 14.sp

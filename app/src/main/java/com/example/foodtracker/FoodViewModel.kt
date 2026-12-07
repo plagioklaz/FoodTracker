@@ -17,12 +17,36 @@ import java.io.BufferedReader
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.InputStreamReader
+import java.util.Calendar
 import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
-import java.io.InputStreamReader
-import java.util.Calendar
+
+data class SupplementChemForm(
+    val id: String,
+    val title: String,
+    val elementalShare: Double,
+    val absorptionRate: Double,
+    val targetSymbol: String = "Mg"
+)
+
+val SUPPLEMENT_CHEM_FORMS = listOf(
+    SupplementChemForm("elemental_direct", "Указан чистый элемент (обычная еда / чистый мг)", 1.0, 1.0, "ALL"),
+    SupplementChemForm("mg_bisglycinate", "Mg Бисглицинат / Глицинат (14% Mg, усв. ~80%)", 0.14, 0.80, "Mg"),
+    SupplementChemForm("mg_l_threonate", "Mg L-треонат (8% Mg, усв. ~75%)", 0.08, 0.75, "Mg"),
+    SupplementChemForm("mg_taurate", "Mg Таурат (9% Mg, усв. ~60%)", 0.09, 0.60, "Mg"),
+    SupplementChemForm("mg_malate", "Mg Малат (15% Mg, усв. ~40%)", 0.15, 0.40, "Mg"),
+    SupplementChemForm("mg_citrate", "Mg Цитрат (16% Mg, усв. ~35%)", 0.16, 0.35, "Mg"),
+    SupplementChemForm("mg_lactate", "Mg Лактат / Хлорид (12% Mg, усв. ~35%)", 0.12, 0.35, "Mg"),
+    SupplementChemForm("mg_aspartate_l", "Mg L-аспарагинат (10% Mg, усв. ~45%)", 0.10, 0.45, "Mg"),
+    SupplementChemForm("mg_aspartate_dl", "Mg DL-аспарагинат рацемат (10% Mg, L-хиральность ×0.5)", 0.10, 0.225, "Mg"),
+    SupplementChemForm("mg_oxide", "Mg Оксид (60% Mg, усв. ~4%)", 0.60, 0.04, "Mg"),
+    SupplementChemForm("mg_sulfate", "Mg Сульфат (10% Mg, усв. ~5%)", 0.10, 0.05, "Mg"),
+    SupplementChemForm("vit_e_d", "Витамин E d-альфа натуральный (L/d-хиральность 100%)", 1.0, 1.0, "E"),
+    SupplementChemForm("vit_e_dl", "Витамин E dl-альфа синтетический рацемат (усв. 50%)", 1.0, 0.50, "E")
+)
 
 data class NutrientNorm(
     val name: String,
@@ -33,6 +57,7 @@ data class NutrientNorm(
 data class DailyNutrientTotal(
     val name: String,
     val totalAmount: Float,
+    val rawTotalAmount: Float,
     val dailyNorm: Float?,
     val unit: String
 )
@@ -73,13 +98,11 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         NutrientNorm("E", 15f, "мг")
     )
 
-    private fun unitToGramsFactor(unit: String): Double {
-        return when (unit.trim().lowercase()) {
-            "г", "g", "гр" -> 1.0
-            "мг", "mg" -> 0.001
-            "мкг", "mcg", "ug" -> 0.000001
-            else -> 1.0
-        }
+    private fun unitToGramsFactor(unit: String): Double = when (unit.trim().lowercase()) {
+        "г", "g", "гр" -> 1.0
+        "мг", "mg" -> 0.001
+        "мкг", "mcg", "ug" -> 0.000001
+        else -> 1.0
     }
 
     private fun fromGramsToUnit(grams: Double, targetUnit: String): Float {
@@ -110,7 +133,7 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
             l == "натрий" -> "Na"
             l == "соль" -> "NaCl"
             l == "йод" -> "I"
-            l.startsWith("омега") -> "Омега3"
+            l.startsWith("омега") -> if (l.contains("9")) "Омега9" else "Омега3"
             l.startsWith("витамин ") -> raw.trim().substring(8).trim()
             else -> raw.trim()
         }
@@ -141,38 +164,6 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private val _useBioavailability = MutableStateFlow(prefs.getBoolean("use_bioavailability", false))
-    val useBioavailability: StateFlow<Boolean> = _useBioavailability.asStateFlow()
-
-    fun setUseBioavailability(enabled: Boolean) {
-        prefs.edit().putBoolean("use_bioavailability", enabled).apply()
-        _useBioavailability.value = enabled
-    }
-
-    private fun getBioavailabilityFactor(product: Product, nutrientSymbol: String): Double {
-        if (product.isPieces) return 1.0
-        val l = product.name.lowercase()
-        val isAnimalOrFish = listOf(
-            "мяс", "говядин", "свинин", "баранин", "телятин", "фарш", "печен",
-            "куриц", "индейк", "грудк", "филе", "утк", "колбас", "сосиск",
-            "рыб", "лосос", "семг", "форел", "скумбр", "сельд", "треск", "минтай", "хек", "тунец", "креветк", "кальмар", "морепродукт",
-            "яйц", "творог", "сыр", "молок", "кефир", "йогурт", "сметан", "сливк", "масло сливоч"
-        ).any { l.contains(it) }
-
-        return when (nutrientSymbol) {
-            "Fe" -> if (isAnimalOrFish) 1.0 else 0.25
-            "Омега3" -> {
-                val isMarine = listOf("рыб", "лосос", "семг", "форел", "скумбр", "сельд", "треск", "минтай", "хек", "тунец", "креветк", "кальмар", "морепродукт", "омега").any { l.contains(it) }
-                if (isMarine) 1.0 else 0.15
-            }
-            "Ca" -> {
-                val isHighBioCa = isAnimalOrFish || listOf("брокколи", "пекинск", "капуст").any { l.contains(it) }
-                if (isHighBioCa) 1.0 else 0.30
-            }
-            else -> 1.0
-        }
-    }
-
     fun saveNutrientNorms(list: List<NutrientNorm>) {
         val valid = list.filter { it.name.isNotBlank() && it.dailyNorm > 0f }
         val arr = JSONArray()
@@ -185,6 +176,123 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         }
         prefs.edit().putString("nutrient_norms_json", arr.toString()).apply()
         _nutrientNorms.value = valid
+    }
+
+    private val _useBioavailability = MutableStateFlow(prefs.getBoolean("use_bioavailability", false))
+    val useBioavailability: StateFlow<Boolean> = _useBioavailability.asStateFlow()
+
+    fun setUseBioavailability(enabled: Boolean) {
+        prefs.edit().putBoolean("use_bioavailability", enabled).apply()
+        _useBioavailability.value = enabled
+    }
+    private fun detectChemForm(product: Product): SupplementChemForm? {
+        if (product.recipeJson.contains("chemFormId")) {
+            try {
+                val id = JSONObject(product.recipeJson).optString("chemFormId", "")
+                SUPPLEMENT_CHEM_FORMS.firstOrNull { it.id == id }?.let { return it }
+            } catch (_: Exception) {}
+        }
+        val l = product.name.lowercase()
+        return when {
+            l.contains("бисглицинат") || l.contains("глицинат") || l.contains("bisglycinate") ->
+                SUPPLEMENT_CHEM_FORMS.first { it.id == "mg_bisglycinate" }
+            l.contains("треонат") || l.contains("threonate") ->
+                SUPPLEMENT_CHEM_FORMS.first { it.id == "mg_l_threonate" }
+            l.contains("таурат") || l.contains("taurate") ->
+                SUPPLEMENT_CHEM_FORMS.first { it.id == "mg_taurate" }
+            l.contains("малат") || l.contains("malate") ->
+                SUPPLEMENT_CHEM_FORMS.first { it.id == "mg_malate" }
+            l.contains("цитрат") || l.contains("citrate") ->
+                SUPPLEMENT_CHEM_FORMS.first { it.id == "mg_citrate" }
+            l.contains("лактат") || l.contains("хлорид магн") ->
+                SUPPLEMENT_CHEM_FORMS.first { it.id == "mg_lactate" }
+            l.contains("dl-аспар") || l.contains("dl-aspar") || l.contains("аспаркам") || l.contains("панангин") ->
+                SUPPLEMENT_CHEM_FORMS.first { it.id == "mg_aspartate_dl" }
+            l.contains("аспар") || l.contains("aspar") ->
+                SUPPLEMENT_CHEM_FORMS.first { it.id == "mg_aspartate_l" }
+            l.contains("оксид магн") || l.contains("oxide") ->
+                SUPPLEMENT_CHEM_FORMS.first { it.id == "mg_oxide" }
+            l.contains("сульфат магн") || l.contains("магнез") ->
+                SUPPLEMENT_CHEM_FORMS.first { it.id == "mg_sulfate" }
+            l.contains("dl-альфа") || l.contains("dl-alpha") || l.contains("dl-токоферол") ->
+                SUPPLEMENT_CHEM_FORMS.first { it.id == "vit_e_dl" }
+            else -> null
+        }
+    }
+
+    private fun getTrueAbsorptionFactor(
+        product: Product,
+        nutrientSymbol: String,
+        hasVitCSynergy: Boolean,
+        hasFatSynergy: Boolean
+    ): Double {
+        val l = product.name.lowercase()
+        val chiralityFactor = if (Regex("\\bdl[-\\s]").containsMatchIn(l)) 0.5 else 1.0
+
+        val chemForm = detectChemForm(product)
+        if (chemForm != null && (chemForm.targetSymbol == nutrientSymbol || chemForm.targetSymbol == "ALL")) {
+            val baseFactor = if (chemForm.id == "elemental_direct") 1.0 else (chemForm.elementalShare * chemForm.absorptionRate)
+            return baseFactor * chiralityFactor
+        }
+
+        val isMeatOrLiver = listOf(
+            "мяс", "говядин", "свинин", "баранин", "телятин", "фарш", "печен",
+            "куриц", "индейк", "грудк", "филе", "утк", "колбас", "сосиск"
+        ).any { l.contains(it) }
+
+        val isFishOrSeafood = listOf(
+            "рыб", "лосос", "семг", "форел", "скумбр", "сельд", "треск", "минтай",
+            "хек", "тунец", "креветк", "кальмар", "морепродукт", "икр"
+        ).any { l.contains(it) }
+
+        val isDairyOrEgg = listOf(
+            "яйц", "творог", "сыр", "молок", "кефир", "йогурт", "сметан", "сливк", "масло сливоч"
+        ).any { l.contains(it) }
+
+        val isCruciferous = listOf("брокколи", "пекинск", "капуст", "руккол").any { l.contains(it) }
+        val isHighOxalateOrPhytate = listOf(
+            "шпинат", "щавел", "орех", "миндал", "фундук", "грецк", "арахис",
+            "семеч", "греч", "овсян", "геркулес", "отруб", "хлеб"
+        ).any { l.contains(it) }
+
+        val baseAbsorption = when (nutrientSymbol) {
+            "Fe" -> when {
+                product.isPieces -> 0.25
+                isMeatOrLiver || isFishOrSeafood -> 0.25
+                else -> if (hasVitCSynergy) 0.09 else 0.05
+            }
+            "Ca" -> when {
+                product.isPieces -> 0.35
+                isCruciferous -> 0.50
+                isDairyOrEgg || isFishOrSeafood -> 0.32
+                l.contains("шпинат") || l.contains("щавел") -> 0.05
+                isHighOxalateOrPhytate -> 0.15
+                else -> 0.25
+            }
+            "Mg" -> when {
+                product.isPieces -> 0.40
+                isHighOxalateOrPhytate -> 0.25
+                else -> 0.38
+            }
+            "Zn" -> if (isMeatOrLiver || isFishOrSeafood || isDairyOrEgg) 0.35 else 0.15
+            "Омега3" -> if (product.isPieces || isFishOrSeafood) 0.90 else 0.10
+            "Омега9" -> 0.95
+            "A" -> {
+                val rawA = if (isMeatOrLiver || isDairyOrEgg || isFishOrSeafood || product.isPieces) 0.80 else 0.20
+                if (hasFatSynergy) (rawA * 1.25).coerceAtMost(0.95) else rawA
+            }
+            "D", "E" -> if (hasFatSynergy) 0.90 else 0.70
+            "C" -> 0.80
+            "B1", "B2", "B6" -> 0.75
+            "B12" -> 0.50
+            "I" -> 0.90
+            "K" -> 0.85
+            "P" -> if (isHighOxalateOrPhytate) 0.40 else 0.70
+            "Na", "NaCl" -> 0.95
+            else -> 0.80
+        }
+
+        return baseAbsorption * chiralityFactor
     }
 
     private val _selectedDateMillis = MutableStateFlow(System.currentTimeMillis())
@@ -241,12 +349,22 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val dailySummary: StateFlow<DailySummary> = combine(selectedDayDiary, _nutrientNorms, _useBioavailability) { list, norms, useBio ->
-        var kcal = 0f; var p = 0f; var f = 0f; var c = 0f
-        val nutrientMap = linkedMapOf<Pair<String, String>, Float>()
+        var kcal = 0f; var p = 0f; var f = 0f; var c = 0f; var totalFiber = 0f
 
-        var totalFiber = 0f
-        // Ключ: короткий символ нутриента -> (сумма в граммах, первая встреченная единица измерения)
-        val nutrientGramsMap = linkedMapOf<String, Pair<Double, String>>()
+        var dayVitCMg = 0.0
+        list.forEach { item ->
+            val r = item.entry.gramsConsumed / 100f
+            item.product.getNutrientsList().forEach { n ->
+                if (toShortSymbol(n.name) == "C") {
+                    dayVitCMg += (n.amountPer100 * r).toDouble() * unitToGramsFactor(n.unit) * 1000.0
+                }
+            }
+        }
+        val dayFatTotal = list.sumOf { (it.product.fatPer100 * (it.entry.gramsConsumed / 100f)).toDouble() }
+        val hasVitCSynergy = dayVitCMg >= 20.0
+        val hasFatSynergy = dayFatTotal >= 10.0
+
+        val nutrientGramsMap = linkedMapOf<String, Triple<Double, Double, String>>()
 
         list.forEach { item ->
             val r = item.entry.gramsConsumed / 100f
@@ -260,24 +378,27 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
                 val sym = toShortSymbol(n.name)
                 if (!sym.equals("Клетчатка", ignoreCase = true)) {
                     val u = n.unit.trim().ifBlank { "мг" }
-                    val bioFactor = if (useBio) getBioavailabilityFactor(item.product, sym) else 1.0
-                    val addedGrams = (n.amountPer100 * r).toDouble() * unitToGramsFactor(u) * bioFactor
+                    val rawGrams = (n.amountPer100 * r).toDouble() * unitToGramsFactor(u)
+                    val bioFactor = if (useBio) getTrueAbsorptionFactor(item.product, sym, hasVitCSynergy, hasFatSynergy) else 1.0
+                    val absorbedGrams = rawGrams * bioFactor
+
                     val prev = nutrientGramsMap[sym]
                     if (prev == null) {
-                        nutrientGramsMap[sym] = addedGrams to u
+                        nutrientGramsMap[sym] = Triple(absorbedGrams, rawGrams, u)
                     } else {
-                        nutrientGramsMap[sym] = (prev.first + addedGrams) to prev.second
+                        nutrientGramsMap[sym] = Triple(prev.first + absorbedGrams, prev.second + rawGrams, prev.third)
                     }
                 }
             }
         }
 
-        val totals = nutrientGramsMap.map { (sym, pair) ->
-            val (totalGrams, fallbackUnit) = pair
+        val totals = nutrientGramsMap.map { (sym, triple) ->
+            val (absorbedGrams, rawGrams, fallbackUnit) = triple
             val matchedNormObj = norms.firstOrNull { toShortSymbol(it.name).equals(sym, ignoreCase = true) }
             val targetUnit = matchedNormObj?.unit?.trim()?.ifBlank { fallbackUnit } ?: fallbackUnit
-            val convertedTotal = fromGramsToUnit(totalGrams, targetUnit)
-            DailyNutrientTotal(sym, convertedTotal, matchedNormObj?.dailyNorm, targetUnit)
+            val convertedAbsorbed = fromGramsToUnit(absorbedGrams, targetUnit)
+            val convertedRaw = fromGramsToUnit(rawGrams, targetUnit)
+            DailyNutrientTotal(sym, convertedAbsorbed, convertedRaw, matchedNormObj?.dailyNorm, targetUnit)
         }.sortedWith(compareBy({ getNutrientCategoryRank(it.name) }, { it.name.lowercase() }))
 
         DailySummary(kcal, p, f, c, totalFiber, totals)
@@ -296,14 +417,15 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun updateDiaryEntryGrams(entry: DiaryEntry, newGrams: Float) { viewModelScope.launch { dao.updateDiaryEntry(entry.copy(gramsConsumed = newGrams)) } }
+    fun updateDiaryEntryGrams(entry: DiaryEntry, newGrams: Float) {
+        viewModelScope.launch { dao.updateDiaryEntry(entry.copy(gramsConsumed = newGrams)) }
+    }
     fun removeDiaryEntry(entry: DiaryEntry) { viewModelScope.launch { dao.deleteDiaryEntry(entry) } }
     fun saveProduct(product: Product) {
         viewModelScope.launch { if (product.id == 0) dao.insertProduct(product) else dao.updateProduct(product) }
     }
     fun deleteProduct(product: Product) { viewModelScope.launch { dao.deleteProduct(product) } }
 
-    // Полный экспорт базы продуктов + всех фотографий в единый ZIP-архив для переноса на другой телефон
     fun exportFullBackupZip(uri: Uri, onComplete: (Boolean, Int) -> Unit) {
         viewModelScope.launch {
             var count = 0
@@ -352,13 +474,11 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 onComplete(true, count)
             } catch (e: Exception) {
-                e.printStackTrace()
                 onComplete(false, 0)
             }
         }
     }
 
-    // Полный импорт базы продуктов + фотографий из ZIP-архива (или из CSV)
     fun importFullBackupZip(uri: Uri, onComplete: (Int) -> Unit) {
         viewModelScope.launch {
             var count = 0
@@ -430,7 +550,6 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
                 tempDir.deleteRecursively()
             } catch (_: Exception) {}
 
-            // Если передан старый CSV-файл — импортируем его как резервный вариант
             importFromCsvUri(uri, onComplete)
         }
     }
