@@ -373,23 +373,24 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                         Spacer(modifier = Modifier.height(6.dp))
                         val textMeasurer = rememberTextMeasurer()
                         val density = androidx.compose.ui.platform.LocalDensity.current
+                        val baseTextStyle = LocalTextStyle.current.copy(fontSize = 10.sp)
                         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                            val maxRowWidthPx = constraints.maxWidth
+                            val maxRowWidthPx = (constraints.maxWidth - with(density) { 4.dp.roundToPx() }).coerceAtLeast(100)
                             val gapPx = with(density) { 3.dp.roundToPx() }
-                            val hPadPx = with(density) { 9.dp.roundToPx() } // 4.dp слева + 4.dp справа + 1.dp запас
+                            val hPadPx = with(density) { 10.dp.roundToPx() }
 
-                            val packedRows = remember(summary.nutrients, nutrientDisplayMode, maxRowWidthPx) {
+                            val packedRows = remember(summary.nutrients, nutrientDisplayMode, maxRowWidthPx, baseTextStyle) {
                                 val measured = summary.nutrients.map { item ->
                                     val (sym, numStr) = formatCompactChipData(item, nutrientDisplayMode)
                                     val symW = textMeasurer.measure(
                                         text = "$sym: ",
-                                        style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold),
+                                        style = baseTextStyle.copy(fontWeight = FontWeight.ExtraBold),
                                         softWrap = false,
                                         maxLines = 1
                                     ).size.width
                                     val numW = textMeasurer.measure(
                                         text = numStr,
-                                        style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Normal),
+                                        style = baseTextStyle.copy(fontWeight = FontWeight.Normal),
                                         softWrap = false,
                                         maxLines = 1
                                     ).size.width
