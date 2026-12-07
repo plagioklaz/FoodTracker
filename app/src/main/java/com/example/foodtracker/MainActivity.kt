@@ -268,6 +268,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
     var showSettingsDialog by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var selectedNutrientDetail by remember { mutableStateOf<DailyNutrientTotal?>(null) }
+    var selectedMacroType by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(incomingParsedProduct) {
         incomingParsedProduct?.let { data ->
@@ -355,9 +356,9 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        MacroSumBadge("Белки", summary.totalProtein, Color(0xFF1976D2))
-                        MacroSumBadge("Жиры", summary.totalFat, Color(0xFFF57C00))
-                        MacroSumBadge("Углеводы", summary.totalCarbs, Color(0xFF388E3C))
+                        MacroSumBadge("Белки", summary.totalProtein, Color(0xFF1976D2)) { selectedMacroType = "protein" }
+                        MacroSumBadge("Жиры", summary.totalFat, Color(0xFFF57C00)) { selectedMacroType = "fat" }
+                        MacroSumBadge("Углеводы", summary.totalCarbs, Color(0xFF388E3C)) { selectedMacroType = "carbs" }
 
                         Box(
                             modifier = Modifier
@@ -653,6 +654,116 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
         )
     }
 
+    selectedMacroType?.let { mType ->
+        val titleStr = when (mType) {
+            "protein" -> "Белки: качество и усвоение"
+            "fat" -> "Жиры: животные и растительные"
+            else -> "Углеводы: структура и фруктоза"
+        }
+        AlertDialog(
+            onDismissRequest = { selectedMacroType = null },
+            title = { Text(titleStr, fontSize = 17.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    when (mType) {
+                        "protein" -> {
+                            val tot = summary.totalProtein.coerceAtLeast(0.01f)
+                            val animPct = (summary.animalProtein / tot) * 100f
+                            val plantPct = (summary.plantProtein / tot) * 100f
+                            val bioPct = (summary.bioProtein / tot) * 100f
+                            Text(String.format(Locale.US, "• Всего съедено: %.1f г", summary.totalProtein), fontSize = 14.sp)
+                            Text(String.format(Locale.US, "• Животные белки: %.1f г (%.0f%%)", summary.animalProtein, animPct), fontSize = 14.sp)
+                            Text(String.format(Locale.US, "• Растительные белки: %.1f г (%.0f%%)", summary.plantProtein, plantPct), fontSize = 14.sp)
+                            Text(
+                                text = String.format(Locale.US, "• Эффективно усвоено (DIAAS ~%.0f%%): %.1f г", bioPct, summary.bioProtein),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                "Животные белки усваиваются на ~95% на синтез тканей, растительные — на ~65% из-за аминокислотного профиля и фитатов.",
+                                fontSize = 11.sp,
+                                color = Color.Gray,
+                                lineHeight = 14.sp
+                            )
+                            if (summary.topProteinSources.isNotEmpty()) {
+                                HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                                Text("Топ-3 источника белка:", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                summary.topProteinSources.forEachIndexed { idx, s ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("${idx + 1}. ${s.productName}", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = 8.dp))
+                                        Text(String.format(Locale.US, "%.1f г", s.amountGrams), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                            }
+                        }
+                        "fat" -> {
+                            val tot = summary.totalFat.coerceAtLeast(0.01f)
+                            val animPct = (summary.animalFat / tot) * 100f
+                            val plantPct = (summary.plantOrMarineFat / tot) * 100f
+                            Text(String.format(Locale.US, "• Всего съедено: %.1f г", summary.totalFat), fontSize = 14.sp)
+                            Text(String.format(Locale.US, "• Животные жиры: %.1f г (%.0f%%)", summary.animalFat, animPct), fontSize = 14.sp)
+                            Text(
+                                text = String.format(Locale.US, "• Растительные и морские жиры: %.1f г (%.0f%%)", summary.plantOrMarineFat, plantPct),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                "Животные жиры содержат насыщенные кислоты и холестерин (гормоны, желчь), растительные и рыбные — поли- и мононенасыщенные (Омега-3/6/9).",
+                                fontSize = 11.sp,
+                                color = Color.Gray,
+                                lineHeight = 14.sp
+                            )
+                            if (summary.topFatSources.isNotEmpty()) {
+                                HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                                Text("Топ-3 источника жиров:", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                summary.topFatSources.forEachIndexed { idx, s ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("${idx + 1}. ${s.productName}", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = 8.dp))
+                                        Text(String.format(Locale.US, "%.1f г", s.amountGrams), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                            }
+                        }
+                        else -> {
+                            val tot = summary.totalCarbs.coerceAtLeast(0.01f)
+                            val frucPct = (summary.fructoseCarbs / tot) * 100f
+                            Text(String.format(Locale.US, "• Всего углеводов: %.1f г", summary.totalCarbs), fontSize = 14.sp)
+                            Text(String.format(Locale.US, "• Сложные (крахмал): %.1f г", summary.complexCarbs), fontSize = 14.sp)
+                            Text(String.format(Locale.US, "• Глюкоза / лактоза: %.1f г", summary.glucoseCarbs), fontSize = 14.sp)
+                            Text(
+                                text = String.format(Locale.US, "• Фруктоза: %.1f г (%.0f%%)", summary.fructoseCarbs, frucPct),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (summary.fructoseCarbs > 35f) Color(0xFFD32F2F) else MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                "Крахмал и глюкоза напрямую питают мышцы и мозг. Фруктоза (фрукты, мёд, 50% обычного сахара) перерабатывается только печенью и при избытке уходит в жир.",
+                                fontSize = 11.sp,
+                                color = Color.Gray,
+                                lineHeight = 14.sp
+                            )
+                            if (summary.topCarbSources.isNotEmpty()) {
+                                HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                                Text("Топ-3 источника углеводов:", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                summary.topCarbSources.forEachIndexed { idx, s ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("${idx + 1}. ${s.productName}", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = 8.dp))
+                                        Text(String.format(Locale.US, "%.1f г", s.amountGrams), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { selectedMacroType = null }) { Text("Понятно") }
+            }
+        )
+    }
+
     if (showQuickCaloriesDialog) {
         QuickCaloriesDialog(
             dateLabel = formattedDateLabel,
@@ -826,8 +937,11 @@ fun formatFriendlyDate(millis: Long): String {
 }
 
 @Composable
-fun MacroSumBadge(label: String, value: Float, color: Color) {
-    Column(horizontalAlignment = Alignment.Start) {
+fun MacroSumBadge(label: String, value: Float, color: Color, onClick: (() -> Unit)? = null) {
+    Column(
+        horizontalAlignment = Alignment.Start,
+        modifier = if (onClick != null) Modifier.clip(RoundedCornerShape(6.dp)).clickable { onClick() }.padding(horizontal = 4.dp, vertical = 2.dp) else Modifier
+    ) {
         Text(text = label, fontSize = 11.sp, color = Color.DarkGray)
         Text(
             text = String.format(Locale.US, "%.1f г", value),

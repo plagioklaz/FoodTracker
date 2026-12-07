@@ -77,12 +77,28 @@ data class DailyNutrientTotal(
     val topSources: List<NutrientSourceEntry> = emptyList()
 )
 
+data class MacroSourceEntry(
+    val productName: String,
+    val amountGrams: Float
+)
+
 data class DailySummary(
     val totalKcal: Float = 0f,
     val totalProtein: Float = 0f,
     val totalFat: Float = 0f,
     val totalCarbs: Float = 0f,
     val totalFiber: Float = 0f,
+    val animalProtein: Float = 0f,
+    val plantProtein: Float = 0f,
+    val bioProtein: Float = 0f,
+    val animalFat: Float = 0f,
+    val plantOrMarineFat: Float = 0f,
+    val complexCarbs: Float = 0f,
+    val glucoseCarbs: Float = 0f,
+    val fructoseCarbs: Float = 0f,
+    val topProteinSources: List<MacroSourceEntry> = emptyList(),
+    val topFatSources: List<MacroSourceEntry> = emptyList(),
+    val topCarbSources: List<MacroSourceEntry> = emptyList(),
     val nutrients: List<DailyNutrientTotal> = emptyList()
 )
 
@@ -292,6 +308,46 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun classifyProductMacros(product: Product): Triple<Double, Double, Pair<Double, Double>> {
+        // Возвращает:
+        // first = доля животного белка (0.0..1.0)
+        // second = доля животного жира (0.0..1.0)
+        // third = Pair(доля_фруктозы_в_углеводах, доля_глюкозы_лактозы_в_углеводах) — остаток = сложные углеводы
+        val l = product.name.lowercase()
+        val isFish = listOf("рыб", "лосос", "семг", "форел", "скумбр", "сельд", "треск", "минтай", "хек", "тунец", "креветк", "кальмар", "морепродукт", "икр", "омега").any { l.contains(it) }
+        val isAnimal = isFish || listOf(
+            "мяс", "говядин", "свинин", "баранин", "телятин", "фарш", "печен",
+            "куриц", "индейк", "грудк", "филе", "утк", "колбас", "сосиск",
+            "яйц", "творог", "сыр", "молок", "кефир", "йогурт", "сметан", "сливк", "масло сливоч", "сырник"
+        ).any { l.contains(it) }
+
+        val animalProtShare = if (isAnimal) 1.0 else 0.0
+        // Рыбий жир относим к ненасыщенным/морским (полезным наравне с растительными), сухопутные животные — к животным жирам
+        val animalFatShare = if (isAnimal && !isFish) 1.0 else 0.0
+
+        val isFruitOrHoney = listOf(
+            "яблок", "банан", "груш", "мандарин", "апельсин", "виноград", "киви",
+            "клубник", "малин", "черник", "смородин", "вишн", "черешн", "ягод",
+            "изюм", "кураг", "чернослив", "финик", "инжир", "мёд", "мед ", "сок", "персик", "абрикос", "слив", "арбуз", "дын"
+        ).any { l.contains(it) }
+
+        val isSweetOrSugar = listOf(
+            "сахар", "конфет", "шоколад", "печенье", "торт", "пирож", "варен", "джем",
+            "зефир", "мармелад", "морожен", "сгущен", "батончик", "выпечк", "булк", "пряник", "вафл", "халв", "пастил"
+        ).any { l.contains(it) }
+
+        val isDairy = listOf("молок", "кефир", "йогурт", "творог", "сметан", "ряженк", "сливк").any { l.contains(it) }
+
+        val sugarSplit = when {
+            l.contains("мёд") || l.contains("мед ") -> 0.52 to 0.45 // ~52% фруктоза, ~45% глюкоза
+            isFruitOrHoney -> 0.55 to 0.30 // Во фруктах/ягодах ~55% углеводов — фруктоза, ~30% глюкоза, ~15% крахмал
+            isSweetOrSugar -> 0.40 to 0.40 // Обычный сахар (сахароза) = 50% фруктоза + 50% глюкоза (~80% сахаров в изделии)
+            isDairy -> 0.0 to 0.95 // Молочный сахар (лактоза -> глюкоза/галактоза, без фруктозы)
+            else -> 0.03 to 0.07 // Крупы, макароны, хлеб, картофель, овощи: ~90% сложные углеводы (крахмал)
+        }
+        return Triple(animalProtShare, animalFatShare, sugarSplit)
+    }
+
     private fun getTrueAbsorptionFactor(
         product: Product,
         nutrientSymbol: String,
@@ -423,6 +479,12 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
     val dailySummary: StateFlow<DailySummary> = combine(selectedDayDiary, _nutrientNorms, _nutrientDisplayMode) { list, norms, displayMode ->
         val useBio = displayMode == 1 || displayMode == 2
         var kcal = 0f; var p = 0f; var f = 0f; var c = 0f; var totalFiber = 0f
+        var animalP = 0f; var plantP = 0f; var bioP = 0f
+        var animalF = 0f; var plantF = 0f
+        var complexC = 0f; var glucoseC = 0f; var fructoseC = 0f
+        val protSources = linkedMapOf<Int, Pair<String, Float>>()
+        val fatSources = linkedMapOf<Int, Pair<String, Float>>()
+        val carbSources = linkedMapOf<Int, Pair<String, Float>>()
 
         var dayVitCMg = 0.0
         list.forEach { item ->
@@ -443,11 +505,45 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
 
         list.forEach { item ->
             val r = item.entry.gramsConsumed / 100f
+            val itemP = item.product.proteinPer100 * r
+            val itemF = item.product.fatPer100 * r
+            val itemC = item.product.carbsPer100 * r
             kcal += item.product.kcalPer100 * r
-            p += item.product.proteinPer100 * r
-            f += item.product.fatPer100 * r
-            c += item.product.carbsPer100 * r
+            p += itemP
+            f += itemF
+            c += itemC
             totalFiber += item.product.fiberPer100 * r
+
+            val (aProtShare, aFatShare, sugarSplit) = classifyProductMacros(item.product)
+            val aP = (itemP * aProtShare).toFloat()
+            val pP = (itemP * (1.0 - aProtShare)).toFloat()
+            animalP += aP
+            plantP += pP
+            // Коэффициент DIAAS: животные белки ~95%, растительные ~65%
+            bioP += (aP * 0.95f) + (pP * 0.65f)
+
+            animalF += (itemF * aFatShare).toFloat()
+            plantF += (itemF * (1.0 - aFatShare)).toFloat()
+
+            val fruc = (itemC * sugarSplit.first).toFloat()
+            val gluc = (itemC * sugarSplit.second).toFloat()
+            val comp = (itemC - fruc - gluc).coerceAtLeast(0f)
+            fructoseC += fruc
+            glucoseC += gluc
+            complexC += comp
+
+            if (itemP > 0.05f) {
+                val prev = protSources[item.product.id]
+                protSources[item.product.id] = item.product.name to ((prev?.second ?: 0f) + itemP)
+            }
+            if (itemF > 0.05f) {
+                val prev = fatSources[item.product.id]
+                fatSources[item.product.id] = item.product.name to ((prev?.second ?: 0f) + itemF)
+            }
+            if (itemC > 0.05f) {
+                val prev = carbSources[item.product.id]
+                carbSources[item.product.id] = item.product.name to ((prev?.second ?: 0f) + itemC)
+            }
 
             item.product.getNutrientsList().forEach { n ->
                 val sym = toShortSymbol(n.name)
@@ -499,7 +595,28 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
             DailyNutrientTotal(sym, convertedAbsorbed, convertedRaw, matchedNormObj?.dailyNorm, targetUnit, top3)
         }.sortedWith(compareBy({ getNutrientCategoryRank(it.name) }, { it.name.lowercase() }))
 
-        DailySummary(kcal, p, f, c, totalFiber, totals)
+        val topP = protSources.values.sortedByDescending { it.second }.take(3).map { MacroSourceEntry(it.first, it.second) }
+        val topF = fatSources.values.sortedByDescending { it.second }.take(3).map { MacroSourceEntry(it.first, it.second) }
+        val topC = carbSources.values.sortedByDescending { it.second }.take(3).map { MacroSourceEntry(it.first, it.second) }
+        DailySummary(
+            totalKcal = kcal,
+            totalProtein = p,
+            totalFat = f,
+            totalCarbs = c,
+            totalFiber = totalFiber,
+            animalProtein = animalP,
+            plantProtein = plantP,
+            bioProtein = bioP,
+            animalFat = animalF,
+            plantOrMarineFat = plantF,
+            complexCarbs = complexC,
+            glucoseCarbs = glucoseC,
+            fructoseCarbs = fructoseC,
+            topProteinSources = topP,
+            topFatSources = topF,
+            topCarbSources = topC,
+            nutrients = totals
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DailySummary())
 
     fun addQuickCalories(kcalAmount: Float, label: String = "") {
