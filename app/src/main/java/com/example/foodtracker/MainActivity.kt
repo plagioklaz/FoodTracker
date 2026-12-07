@@ -383,7 +383,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                             val maxRowWidthPx = constraints.maxWidth
                             val gapPx = with(density) { 3.dp.roundToPx() }
-                            val hPadPx = with(density) { 10.dp.roundToPx() }
+                            val hPadPx = with(density) { 12.dp.roundToPx() }
 
                             val packedRows = remember(summary.nutrients, nutrientDisplayMode, maxRowWidthPx) {
                                 val measured = summary.nutrients.map { item ->
@@ -487,7 +487,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                                                                 )
                                                             }
                                                         }
-                                                        .padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                                        .padding(horizontal = 6.dp, vertical = 3.dp)
                                                 ) {
                                                     Text(
                                                         text = "$chipSym:",
