@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.buildAnnotatedString
@@ -315,7 +316,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .clickable { showDatePicker = true }
-                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
                             ) {
                                 Icon(Icons.Default.CalendarToday, contentDescription = null, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary)
                                 Spacer(Modifier.width(4.dp))
@@ -373,133 +374,141 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                         Spacer(modifier = Modifier.height(6.dp))
                         val textMeasurer = rememberTextMeasurer()
                         val density = androidx.compose.ui.platform.LocalDensity.current
-                        val baseTextStyle = LocalTextStyle.current.copy(fontSize = 10.sp)
+                        val chipTextStyle = TextStyle(
+                            fontSize = 9.5.sp,
+                            lineHeight = 11.sp,
+                            letterSpacing = 0.sp,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false)
+                        )
                         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                            val maxRowWidthPx = (constraints.maxWidth - with(density) { 4.dp.roundToPx() }).coerceAtLeast(100)
+                            val maxRowWidthPx = constraints.maxWidth
                             val gapPx = with(density) { 3.dp.roundToPx() }
-                            val hPadPx = with(density) { 10.dp.roundToPx() }
+                            val hPadPx = with(density) { 8.dp.roundToPx() }
 
-                            val packedRows = remember(summary.nutrients, nutrientDisplayMode, maxRowWidthPx, baseTextStyle) {
+                            val packedRows = remember(summary.nutrients, nutrientDisplayMode, maxRowWidthPx) {
                                 val measured = summary.nutrients.map { item ->
                                     val (sym, numStr) = formatCompactChipData(item, nutrientDisplayMode)
                                     val symW = textMeasurer.measure(
-                                        text = "$sym: ",
-                                        style = baseTextStyle.copy(fontWeight = FontWeight.ExtraBold),
+                                        text = "$sym:",
+                                        style = chipTextStyle.copy(fontWeight = FontWeight.ExtraBold),
                                         softWrap = false,
                                         maxLines = 1
                                     ).size.width
                                     val numW = textMeasurer.measure(
                                         text = numStr,
-                                        style = baseTextStyle.copy(fontWeight = FontWeight.Normal),
+                                        style = chipTextStyle.copy(fontWeight = FontWeight.Normal),
                                         softWrap = false,
                                         maxLines = 1
                                     ).size.width
                                     item to (symW + numW + hPadPx)
                                 }.sortedByDescending { it.second }
 
-                                // Точный подбор самой длинной комбинации плашек (<= maxRowWidthPx) для каждой строки сверху вниз
-                                val remaining = measured.toMutableList()
-                                val resultRows = mutableListOf<List<DailyNutrientTotal>>()
-
-                                while (remaining.isNotEmpty()) {
-                                    var bestWidth = -1
-                                    var bestIndices = listOf(0)
-
-                                    fun searchBestRow(idx: Int, currentWidth: Int, chosen: List<Int>) {
-                                        if (currentWidth > bestWidth) {
-                                            bestWidth = currentWidth
-                                            bestIndices = chosen
-                                        }
-                                        if (bestWidth >= maxRowWidthPx - 2 || idx >= remaining.size) return
-                                        for (i in idx until remaining.size) {
-                                            val itemW = remaining[i].second
-                                            val nextW = if (chosen.isEmpty()) itemW else currentWidth + gapPx + itemW
-                                            if (nextW <= maxRowWidthPx) {
-                                                searchBestRow(i + 1, nextW, chosen + i)
+                                fun packWithOrder(ordered: List<Pair<DailyNutrientTotal, Int>>): List<Pair<List<DailyNutrientTotal>, Int>> {
+                                    val bins = mutableListOf<Pair<MutableList<DailyNutrientTotal>, Int>>()
+                                    for ((item, w) in ordered) {
+                                        var bestBinIdx = -1
+                                        var minRem = Int.MAX_VALUE
+                                        for (bIdx in bins.indices) {
+                                            val newW = bins[bIdx].second + gapPx + w
+                                            if (newW <= maxRowWidthPx && (maxRowWidthPx - newW) < minRem) {
+                                                minRem = maxRowWidthPx - newW
+                                                bestBinIdx = bIdx
                                             }
                                         }
+                                        if (bestBinIdx != -1) {
+                                            bins[bestBinIdx].first.add(item)
+                                            bins[bestBinIdx] = bins[bestBinIdx].first to (bins[bestBinIdx].second + gapPx + w)
+                                        } else {
+                                            bins.add(mutableListOf(item) to w)
+                                        }
                                     }
+                                    return bins.sortedByDescending { it.second }
+                                }
 
-                                    searchBestRow(0, 0, emptyList())
-                                    val rowItems = bestIndices.map { remaining[it].first }
-                                    resultRows.add(rowItems)
-                                    for (i in bestIndices.sortedDescending()) {
-                                        remaining.removeAt(i)
+                                var bestPacking = packWithOrder(measured)
+                                for (shift in 1 until measured.size) {
+                                    val shifted = measured.drop(shift) + measured.take(shift)
+                                    val candidate = packWithOrder(shifted)
+                                    if (candidate.size < bestPacking.size ||
+                                        (candidate.size == bestPacking.size && candidate.first().second > bestPacking.first().second)
+                                    ) {
+                                        bestPacking = candidate
                                     }
                                 }
-                                resultRows
+                                bestPacking.map { it.first }
                             }
+
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 packedRows.forEach { rowItems ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
-                                    rowItems.forEach { n ->
-                                        val hasNorm = n.dailyNorm != null && n.dailyNorm > 0f
-                                        val (chipSym, numbersStr) = formatCompactChipData(n, nutrientDisplayMode)
-                                        val progress = if (hasNorm) (n.totalAmount / n.dailyNorm!!).coerceIn(0f, 1f) else 0f
-                                        val reached = hasNorm && n.totalAmount >= n.dailyNorm!!
-                                        val textColor = if (reached) Color(0xFF1B5E20) else MaterialTheme.colorScheme.onSurface
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        rowItems.forEach { n ->
+                                            val hasNorm = n.dailyNorm != null && n.dailyNorm > 0f
+                                            val (chipSym, numbersStr) = formatCompactChipData(n, nutrientDisplayMode)
+                                            val progress = if (hasNorm) (n.totalAmount / n.dailyNorm!!).coerceIn(0f, 1f) else 0f
+                                            val reached = hasNorm && n.totalAmount >= n.dailyNorm!!
+                                            val textColor = if (reached) Color(0xFF1B5E20) else MaterialTheme.colorScheme.onSurface
 
-                                        val fillBrushColor = if (showNutrientProgressFill && hasNorm) {
-                                            val gradColor = if (progress <= 0.5f) {
-                                                lerp(Color(0xFFEF5350), Color(0xFFFFA726), progress * 2f)
+                                            val fillBrushColor = if (showNutrientProgressFill && hasNorm) {
+                                                val gradColor = if (progress <= 0.5f) {
+                                                    lerp(Color(0xFFEF5350), Color(0xFFFFA726), progress * 2f)
+                                                } else {
+                                                    lerp(Color(0xFFFFA726), Color(0xFF66BB6A), (progress - 0.5f) * 2f)
+                                                }
+                                                gradColor.copy(alpha = 0.34f)
                                             } else {
-                                                lerp(Color(0xFFFFA726), Color(0xFF66BB6A), (progress - 0.5f) * 2f)
+                                                Color.Transparent
                                             }
-                                            gradColor.copy(alpha = 0.34f)
-                                        } else {
-                                            Color.Transparent
-                                        }
 
-                                        val baseSurfaceColor = if (!showNutrientProgressFill && reached) {
-                                            Color(0xFFC8E6C9)
-                                        } else {
-                                            MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
-                                        }
+                                            val baseSurfaceColor = if (!showNutrientProgressFill && reached) {
+                                                Color(0xFFC8E6C9)
+                                            } else {
+                                                MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
+                                            }
 
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = baseSurfaceColor,
-                                            modifier = Modifier.clickable { selectedNutrientDetail = n }
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                modifier = Modifier
-                                                    .drawBehind {
-                                                        if (showNutrientProgressFill && hasNorm && progress > 0f) {
-                                                            drawRect(
-                                                                color = fillBrushColor,
-                                                                size = size.copy(width = size.width * progress)
-                                                            )
-                                                        }
-                                                    }
-                                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                                            Surface(
+                                                shape = RoundedCornerShape(5.dp),
+                                                color = baseSurfaceColor,
+                                                modifier = Modifier.clickable { selectedNutrientDetail = n }
                                             ) {
-                                                Text(
-                                                    text = "$chipSym: ",
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    color = textColor,
-                                                    maxLines = 1
-                                                )
-                                                Text(
-                                                    text = numbersStr,
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.Normal,
-                                                    color = textColor,
-                                                    maxLines = 1
-                                                )
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    modifier = Modifier
+                                                        .drawBehind {
+                                                            if (showNutrientProgressFill && hasNorm && progress > 0f) {
+                                                                drawRect(
+                                                                    color = fillBrushColor,
+                                                                    size = size.copy(width = size.width * progress)
+                                                                )
+                                                            }
+                                                        }
+                                                        .padding(horizontal = 4.dp, vertical = 0.5.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "$chipSym:",
+                                                        style = chipTextStyle.copy(fontWeight = FontWeight.ExtraBold),
+                                                        color = textColor,
+                                                        softWrap = false,
+                                                        maxLines = 1
+                                                    )
+                                                    Text(
+                                                        text = numbersStr,
+                                                        style = chipTextStyle.copy(fontWeight = FontWeight.Normal),
+                                                        color = textColor,
+                                                        softWrap = false,
+                                                        maxLines = 1
+                                                    )
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
-                        }
                         }
                     }
                 }
