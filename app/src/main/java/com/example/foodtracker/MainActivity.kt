@@ -315,7 +315,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .clickable { showDatePicker = true }
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    .padding(horizontal = 5.dp, vertical = 2.dp)
                             ) {
                                 Icon(Icons.Default.CalendarToday, contentDescription = null, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary)
                                 Spacer(Modifier.width(4.dp))
@@ -374,9 +374,9 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                         val textMeasurer = rememberTextMeasurer()
                         val density = androidx.compose.ui.platform.LocalDensity.current
                         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                            val maxRowWidthPx = (constraints.maxWidth - with(density) { 16.dp.roundToPx() }).coerceAtLeast(100)
-                            val gapPx = with(density) { 4.dp.roundToPx() }
-                            val hPadPx = with(density) { 18.dp.roundToPx() }
+                            val maxRowWidthPx = constraints.maxWidth
+                            val gapPx = with(density) { 3.dp.roundToPx() }
+                            val hPadPx = with(density) { 11.dp.roundToPx() }
 
                             val packedRows = remember(summary.nutrients, nutrientDisplayMode, maxRowWidthPx) {
                                 val measured = summary.nutrients.map { item ->
@@ -414,7 +414,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                                 packedRows.forEach { rowItems ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
                                     rowItems.forEach { n ->
                                         val hasNorm = n.dailyNorm != null && n.dailyNorm > 0f
@@ -456,7 +456,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                                                             )
                                                         }
                                                     }
-                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    .padding(horizontal = 5.dp, vertical = 2.dp)
                                             ) {
                                                 Text(
                                                     text = "$chipSym: ",
