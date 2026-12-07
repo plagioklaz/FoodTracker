@@ -62,6 +62,69 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
+val UNIT_PRESETS = listOf(
+    "г" to "г  (1 г = 1 000 мг)",
+    "мг" to "мг  (1 мг = 1 000 мкг)",
+    "мкг" to "мкг  (1 000 мкг = 1 мг)"
+)
+
+val NUTRIENT_PRESETS = listOf(
+    Triple("Ca", "Кальций", "мг"),
+    Triple("Fe", "Железо", "мг"),
+    Triple("I", "Йод", "мкг"),
+    Triple("K", "Калий", "мг"),
+    Triple("Mg", "Магний", "мг"),
+    Triple("Na", "Натрий", "мг"),
+    Triple("P", "Фосфор", "мг"),
+    Triple("Zn", "Цинк", "мг"),
+    Triple("A", "Витамин A", "мкг"),
+    Triple("B1", "Витамин B1", "мг"),
+    Triple("B2", "Витамин B2", "мг"),
+    Triple("B6", "Витамин B6", "мг"),
+    Triple("B12", "Витамин B12", "мкг"),
+    Triple("C", "Витамин C", "мг"),
+    Triple("D", "Витамин D", "мкг"),
+    Triple("E", "Витамин E", "мг"),
+    Triple("Омега3", "Омега-3 (ЭПК+ДГК)", "г"),
+    Triple("Омега9", "Омега-9", "г"),
+    Triple("NaCl", "Соль поваренная", "г")
+)
+
+fun normalizeNutrientNameClient(raw: String): String {
+    var s = raw.trim()
+    if (s.isEmpty()) return ""
+    if (s.lowercase().startsWith("витамин ")) s = s.substring(8).trim()
+    val l = s.lowercase().replace("-", "").replace(" ", "")
+    when {
+        l == "кальций" || l == "ca" -> return "Ca"
+        l == "железо" || l == "fe" -> return "Fe"
+        l == "магний" || l == "mg" -> return "Mg"
+        l == "калий" || l == "k" || l == "к" -> return "K"
+        l == "фосфор" || l == "p" || l == "р" -> return "P"
+        l == "натрий" || l == "na" -> return "Na"
+        l == "цинк" || l == "zn" -> return "Zn"
+        l == "соль" || l == "nacl" -> return "NaCl"
+        l == "йод" || l == "i" || l == "й" -> return "I"
+        l.startsWith("омега") || l.startsWith("omega") -> return if (l.contains("9")) "Омега9" else "Омега3"
+    }
+    val homoglyphs = mapOf(
+        'А' to 'A', 'а' to 'A', 'В' to 'B', 'в' to 'B', 'С' to 'C', 'с' to 'C',
+        'Е' to 'E', 'е' to 'E', 'К' to 'K', 'к' to 'K', 'Р' to 'P', 'р' to 'P'
+    )
+    val mapped = s.map { homoglyphs[it] ?: it }.joinToString("")
+    return when (mapped.uppercase()) {
+        "A", "B1", "B2", "B3", "B5", "B6", "B7", "B9", "B12", "C", "D", "E", "PP" -> mapped.uppercase()
+        "D3" -> "D"
+        "CA" -> "Ca"
+        "FE" -> "Fe"
+        "MG" -> "Mg"
+        "NA" -> "Na"
+        "ZN" -> "Zn"
+        "NACL" -> "NaCl"
+        else -> mapped
+    }
+}
+
 class MainActivity : ComponentActivity() {
     private val vm: FoodViewModel by viewModels()
 
@@ -1418,7 +1481,10 @@ fun ProductEditorDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Нутриенты:", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Column {
+                        Text("Нутриенты:", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("1 г = 1 000 мг = 1 000 000 мкг", fontSize = 10.sp, color = Color.Gray)
+                    }
                     Row {
                         if (name.isNotBlank()) {
                             TextButton(
@@ -1460,18 +1526,58 @@ fun ProductEditorDialog(
                     var amountStr by remember(index, item.name) {
                         mutableStateOf(if (item.amountPer100 > 0f) item.amountPer100.toString() else "")
                     }
+                    var presetExpanded by remember(index) { mutableStateOf(false) }
+                    var unitExpanded by remember(index) { mutableStateOf(false) }
+
+                    val matchingPresets = remember(item.name) {
+                        val q = item.name.trim().lowercase()
+                        if (q.isEmpty()) NUTRIENT_PRESETS
+                        else NUTRIENT_PRESETS.filter { (sym, full, _) ->
+                            sym.lowercase().contains(q) || full.lowercase().contains(q)
+                        }
+                    }
+
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OutlinedTextField(
-                            value = item.name,
-                            onValueChange = { nutrientsList[index] = item.copy(name = it) },
-                            placeholder = { Text("Напр. Соль", fontSize = 12.sp) },
-                            singleLine = true,
-                            modifier = Modifier.weight(1.4f)
-                        )
+                        Box(modifier = Modifier.weight(1.3f)) {
+                            OutlinedTextField(
+                                value = item.name,
+                                onValueChange = {
+                                    nutrientsList[index] = item.copy(name = it)
+                                    presetExpanded = true
+                                },
+                                placeholder = { Text("Элемент", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                trailingIcon = {
+                                    IconButton(onClick = { presetExpanded = !presetExpanded }, modifier = Modifier.size(24.dp)) {
+                                        Icon(Icons.Default.ArrowDropDown, contentDescription = "Список", modifier = Modifier.size(18.dp))
+                                    }
+                                },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            DropdownMenu(
+                                expanded = presetExpanded && matchingPresets.isNotEmpty(),
+                                onDismissRequest = { presetExpanded = false },
+                                properties = androidx.compose.ui.window.PopupProperties(focusable = false),
+                                modifier = Modifier.heightIn(max = 220.dp)
+                            ) {
+                                matchingPresets.forEach { (sym, fullName, defUnit) ->
+                                    DropdownMenuItem(
+                                        text = { Text("$sym — $fullName ($defUnit)", fontSize = 12.sp) },
+                                        onClick = {
+                                            nutrientsList[index] = item.copy(name = sym, unit = defUnit)
+                                            presetExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
                         OutlinedTextField(
                             value = amountStr,
                             onValueChange = {
@@ -1479,18 +1585,42 @@ fun ProductEditorDialog(
                                 val v = it.replace(",", ".").toFloatOrNull() ?: 0f
                                 nutrientsList[index] = item.copy(amountPer100 = v)
                             },
-                            placeholder = { Text("0", fontSize = 12.sp) },
+                            placeholder = { Text("Кол-во", fontSize = 12.sp, maxLines = 1) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
-                            modifier = Modifier.weight(0.8f)
+                            modifier = Modifier.weight(0.85f)
                         )
-                        OutlinedTextField(
-                            value = item.unit,
-                            onValueChange = { nutrientsList[index] = item.copy(unit = it) },
-                            placeholder = { Text("мг", fontSize = 12.sp) },
-                            singleLine = true,
-                            modifier = Modifier.weight(0.6f)
-                        )
+
+                        Box(modifier = Modifier.weight(0.75f)) {
+                            OutlinedButton(
+                                onClick = { unitExpanded = true },
+                                modifier = Modifier.fillMaxWidth().height(54.dp),
+                                shape = RoundedCornerShape(4.dp),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                            ) {
+                                Text(
+                                    text = item.unit.ifBlank { "мг" },
+                                    fontSize = 12.sp,
+                                    maxLines = 1
+                                )
+                                Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp))
+                            }
+                            DropdownMenu(
+                                expanded = unitExpanded,
+                                onDismissRequest = { unitExpanded = false }
+                            ) {
+                                UNIT_PRESETS.forEach { (uCode, uLabel) ->
+                                    DropdownMenuItem(
+                                        text = { Text(uLabel, fontSize = 12.sp) },
+                                        onClick = {
+                                            nutrientsList[index] = item.copy(unit = uCode)
+                                            unitExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
                         IconButton(
                             onClick = { nutrientsList.removeAt(index) },
                             modifier = Modifier.size(32.dp)
@@ -1499,17 +1629,6 @@ fun ProductEditorDialog(
                         }
                     }
                 }
-
-                if (onDelete != null) {
-                    TextButton(
-                        onClick = onDelete,
-                        colors = ButtonDefaults.textButtonColors(contentColor = Color.Red),
-                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
-                    ) {
-                        Text("Удалить продукт из базы", fontSize = 12.sp)
-                    }
-                }
-
                 Spacer(Modifier.height(8.dp))
 
                 Row(
@@ -1532,7 +1651,7 @@ fun ProductEditorDialog(
                             fiberPer100 = fiber100.replace(",", ".").toFloatOrNull() ?: 0f,
                                     portionWeightGrams = portionGrams.replace(",", ".").toFloatOrNull(),
                                     photoPath = photoPath,
-                                    extraNutrients = Product.nutrientsToJson(nutrientsList),
+                                    extraNutrients = Product.nutrientsToJson(nutrientsList.map { it.copy(name = normalizeNutrientNameClient(it.name)) }),
                                     recipeJson = if (isPieces && selectedChemFormId != "elemental_direct") {
                                         org.json.JSONObject().apply { put("chemFormId", selectedChemFormId) }.toString()
                                     } else {
