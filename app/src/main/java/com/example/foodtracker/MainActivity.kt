@@ -404,7 +404,8 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                                         rows.add(mutableListOf(item) to w)
                                     }
                                 }
-                                rows.map { it.first }
+                                // Сортируем строки по убыванию занятой ширины, чтобы самая короткая строка была в самом низу (аккуратная лесенка)
+                                rows.sortedByDescending { it.second }.map { it.first }
                             }
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
