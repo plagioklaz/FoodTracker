@@ -1267,7 +1267,7 @@ fun ProductEditorDialog(
                     OutlinedTextField(
                         value = fiber100,
                         onValueChange = { fiber100 = it },
-                        label = { Text(if (isPieces) "Клетч./100шт" else "Клетчатка/100г", fontSize = 12.sp) },
+                        label = { Text("Клетчатка/100г", fontSize = 12.sp) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
@@ -1275,134 +1275,41 @@ fun ProductEditorDialog(
                     OutlinedTextField(
                         value = portionGrams,
                         onValueChange = { portionGrams = it },
-                        label = { Text(if (isPieces) "Порция (шт)" else "Порция (г)", fontSize = 12.sp) },
+                        label = { Text("Порция (г)", fontSize = 12.sp) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = if (isPieces) "Учёт в шт (капли/капсулы — данные на 100 шт)" else "Обычный продукт (данные на 100 г)",
-                        fontSize = 11.sp,
-                        color = Color.DarkGray,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Switch(
-                        checked = isPieces,
-                        onCheckedChange = { isPieces = it }
-                    )
-                }
-
-                if (isPieces) {
-                    var servingCountText by remember { mutableStateOf(portionGrams.ifBlank { "1" }) }
-                    var pieceWeightGText by remember { mutableStateOf("") }
-                    val currentForm = SUPPLEMENT_CHEM_FORMS.firstOrNull { it.id == selectedChemFormId } ?: SUPPLEMENT_CHEM_FORMS.first()
-
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f),
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                val currentForm = SUPPLEMENT_CHEM_FORMS.firstOrNull { it.id == selectedChemFormId } ?: SUPPLEMENT_CHEM_FORMS.first()
+                Box(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                    OutlinedButton(
+                        onClick = { chemDropdownExpanded = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                     ) {
-                        Column(modifier = Modifier.padding(8.dp)) {
-                            Text("Помощник пересчёта БАДа с этикетки → в 100 шт:", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                            Spacer(Modifier.height(4.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                OutlinedTextField(
-                                    value = servingCountText,
-                                    onValueChange = { servingCountText = it },
-                                    label = { Text("Шт в порции", fontSize = 10.sp) },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                OutlinedTextField(
-                                    value = pieceWeightGText,
-                                    onValueChange = { pieceWeightGText = it },
-                                    label = { Text("Вес 1шт, г (опц)", fontSize = 10.sp) },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            Spacer(Modifier.height(4.dp))
-                            OutlinedButton(
-                                onClick = {
-                                    val srvCnt = servingCountText.replace(",", ".").toFloatOrNull()?.takeIf { it > 0f } ?: 1f
-                                    val factorTo100 = 100f / srvCnt
-                                    // Пересчитываем все введённые нутриенты из 1 порции в 100 шт
-                                    for (i in nutrientsList.indices) {
-                                        val item = nutrientsList[i]
-                                        if (item.amountPer100 > 0f) {
-                                            val newVal = ((item.amountPer100 * factorTo100) * 100f).toInt() / 100f
-                                            nutrientsList[i] = item.copy(amountPer100 = newVal)
-                                        }
-                                    }
-                                    // Если указан вес 1 капсулы/капли (например 1.35г), пересчитываем КБЖУ с 100г на 100шт
-                                    val oneWeight = pieceWeightGText.replace(",", ".").toFloatOrNull()
-                                    if (oneWeight != null && oneWeight > 0f) {
-                                        val k = kcal100.replace(",", ".").toFloatOrNull() ?: 0f
-                                        val p = prot100.replace(",", ".").toFloatOrNull() ?: 0f
-                                        val f = fat100.replace(",", ".").toFloatOrNull() ?: 0f
-                                        val c = carbs100.replace(",", ".").toFloatOrNull() ?: 0f
-                                        kcal100 = String.format(Locale.US, "%.1f", k * oneWeight)
-                                        prot100 = String.format(Locale.US, "%.1f", p * oneWeight)
-                                        fat100 = String.format(Locale.US, "%.1f", f * oneWeight)
-                                        carbs100 = String.format(Locale.US, "%.1f", c * oneWeight)
-                                    }
-                                    if (portionGrams.isBlank()) portionGrams = if (srvCnt % 1f == 0f) srvCnt.toInt().toString() else srvCnt.toString()
-                                    Toast.makeText(context, "Пересчитано из порции ($srvCnt шт) в 100 шт!", Toast.LENGTH_SHORT).show()
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                            ) {
-                                Text("Пересчитать введённое из 1 порции → в 100 шт", fontSize = 11.sp)
-                            }
-                        }
+                        Text(
+                            text = "Форма нутриента: ${currentForm.title}",
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-
-                    Box(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                        OutlinedButton(
-                            onClick = { chemDropdownExpanded = true },
-                            modifier = Modifier.fillMaxWidth(),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = "Форма: ${currentForm.title}",
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                    DropdownMenu(
+                        expanded = chemDropdownExpanded,
+                        onDismissRequest = { chemDropdownExpanded = false }
+                    ) {
+                        SUPPLEMENT_CHEM_FORMS.forEach { form ->
+                            DropdownMenuItem(
+                                text = { Text(form.title, fontSize = 12.sp) },
+                                onClick = {
+                                    selectedChemFormId = form.id
+                                    chemDropdownExpanded = false
+                                }
                             )
                         }
-                        DropdownMenu(
-                            expanded = chemDropdownExpanded,
-                            onDismissRequest = { chemDropdownExpanded = false }
-                        ) {
-                            SUPPLEMENT_CHEM_FORMS.forEach { form ->
-                                DropdownMenuItem(
-                                    text = { Text(form.title, fontSize = 12.sp) },
-                                    onClick = {
-                                        selectedChemFormId = form.id
-                                        chemDropdownExpanded = false
-                                    }
-                                )
-                            }
-                        }
                     }
-                }
-                if (calculatedPortionKcal != null) {
-                    Text(
-                        text = String.format(Locale.US, "Порция: %.1f ккал", calculatedPortionKcal),
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp,
-                        modifier = Modifier.padding(top = 3.dp)
-                    )
                 }
 
                 Spacer(Modifier.height(10.dp))
