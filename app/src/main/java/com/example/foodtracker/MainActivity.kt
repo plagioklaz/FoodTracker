@@ -396,18 +396,37 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                                     item to (symW + numW + hPadPx)
                                 }.sortedByDescending { it.second }
 
-                                val rows = mutableListOf<Pair<MutableList<DailyNutrientTotal>, Int>>()
-                                for ((item, w) in measured) {
-                                    val targetIdx = rows.indexOfFirst { (_, used) -> used + gapPx + w <= maxRowWidthPx }
-                                    if (targetIdx != -1) {
-                                        rows[targetIdx].first.add(item)
-                                        rows[targetIdx] = rows[targetIdx].first to (rows[targetIdx].second + gapPx + w)
-                                    } else {
-                                        rows.add(mutableListOf(item) to w)
+                                // Точный подбор самой длинной комбинации плашек (<= maxRowWidthPx) для каждой строки сверху вниз
+                                val remaining = measured.toMutableList()
+                                val resultRows = mutableListOf<List<DailyNutrientTotal>>()
+
+                                while (remaining.isNotEmpty()) {
+                                    var bestWidth = -1
+                                    var bestIndices = listOf(0)
+
+                                    fun searchBestRow(idx: Int, currentWidth: Int, chosen: List<Int>) {
+                                        if (currentWidth > bestWidth) {
+                                            bestWidth = currentWidth
+                                            bestIndices = chosen
+                                        }
+                                        if (bestWidth >= maxRowWidthPx - 2 || idx >= remaining.size) return
+                                        for (i in idx until remaining.size) {
+                                            val itemW = remaining[i].second
+                                            val nextW = if (chosen.isEmpty()) itemW else currentWidth + gapPx + itemW
+                                            if (nextW <= maxRowWidthPx) {
+                                                searchBestRow(i + 1, nextW, chosen + i)
+                                            }
+                                        }
+                                    }
+
+                                    searchBestRow(0, 0, emptyList())
+                                    val rowItems = bestIndices.map { remaining[it].first }
+                                    resultRows.add(rowItems)
+                                    for (i in bestIndices.sortedDescending()) {
+                                        remaining.removeAt(i)
                                     }
                                 }
-                                // Сортируем строки по убыванию занятой ширины, чтобы самая короткая строка была в самом низу (аккуратная лесенка)
-                                rows.sortedByDescending { it.second }.map { it.first }
+                                resultRows
                             }
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
