@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
@@ -2123,7 +2124,7 @@ fun SettingsDialog(
                 }
 
                 Text(
-                    "Отметьте галочкой нутриенты, которые нужно показывать в плашках на главном экране:",
+                    "Включите переключатель для нутриентов, которые нужно показывать в плашках на главном экране:",
                     fontSize = 12.sp,
                     color = Color.Gray
                 )
@@ -2133,16 +2134,21 @@ fun SettingsDialog(
                     var valStr by remember(index, item.name) {
                         mutableStateOf(if (item.dailyNorm > 0f) item.dailyNorm.toString() else "")
                     }
+                    val isFiberRow = item.name.trim().equals("Клетчатка", ignoreCase = true)
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Checkbox(
-                            checked = item.enabled,
-                            onCheckedChange = { editableNorms[index] = item.copy(enabled = it) },
-                            modifier = Modifier.size(30.dp)
-                        )
+                        if (!isFiberRow) {
+                            Switch(
+                                checked = item.enabled,
+                                onCheckedChange = { editableNorms[index] = item.copy(enabled = it) },
+                                modifier = Modifier.scale(0.75f).width(42.dp).height(28.dp)
+                            )
+                        } else {
+                            Spacer(Modifier.width(42.dp))
+                        }
                         OutlinedTextField(
                             value = item.name,
                             onValueChange = { editableNorms[index] = item.copy(name = it) },
