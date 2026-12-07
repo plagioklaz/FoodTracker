@@ -129,22 +129,56 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun toShortSymbol(raw: String): String {
-        val l = raw.trim().lowercase()
-        return when {
-            l == "кальций" -> "Ca"
-            l == "железо" -> "Fe"
-            l == "магний" -> "Mg"
-            l == "калий" -> "K"
-            l == "фосфор" -> "P"
-            l == "натрий" -> "Na"
-            l == "соль" -> "NaCl"
-            l == "йод" -> "I"
-            l.startsWith("омега") -> if (l.contains("9")) "Омега9" else "Омега3"
-            l.startsWith("витамин ") -> raw.trim().substring(8).trim()
-            else -> raw.trim()
+    fun normalizeNutrientSymbol(raw: String): String {
+        var s = raw.trim()
+        if (s.isEmpty()) return ""
+        // Убираем слово "Витамин " в начале
+        if (s.lowercase().startsWith("витамин ")) {
+            s = s.substring(8).trim()
+        }
+        val l = s.lowercase().replace("-", "").replace(" ", "")
+        when {
+            l == "кальций" || l == "ca" -> return "Ca"
+            l == "железо" || l == "fe" -> return "Fe"
+            l == "магний" || l == "mg" -> return "Mg"
+            l == "калий" || l == "k" || l == "к" -> return "K"
+            l == "фосфор" || l == "p" || l == "р" -> return "P"
+            l == "натрий" || l == "na" -> return "Na"
+            l == "цинк" || l == "zn" -> return "Zn"
+            l == "соль" || l == "nacl" -> return "NaCl"
+            l == "йод" || l == "i" || l == "й" -> return "I"
+            l.startsWith("омега") || l.startsWith("omega") -> return if (l.contains("9")) "Омега9" else "Омега3"
+        }
+        // Заменяем русские буквы-двойники на латинские (Е->E, С->C, В->B, А->A и т.д.)
+        val homoglyphs = mapOf(
+            'А' to 'A', 'а' to 'A',
+            'В' to 'B', 'в' to 'B',
+            'С' to 'C', 'с' to 'C',
+            'Е' to 'E', 'е' to 'E',
+            'К' to 'K', 'к' to 'K',
+            'М' to 'M', 'м' to 'M',
+            'Н' to 'H', 'н' to 'H',
+            'О' to 'O', 'о' to 'O',
+            'Р' to 'P', 'р' to 'P',
+            'Т' to 'T', 'т' to 'T',
+            'Х' to 'X', 'х' to 'X'
+        )
+        val mapped = s.map { homoglyphs[it] ?: it }.joinToString("")
+        return when (mapped.uppercase()) {
+            "A", "B1", "B2", "B3", "B5", "B6", "B7", "B9", "B12", "C", "D", "D3", "E", "PP" -> {
+                if (mapped.equals("D3", ignoreCase = true)) "D" else mapped.uppercase()
+            }
+            "CA" -> "Ca"
+            "FE" -> "Fe"
+            "MG" -> "Mg"
+            "NA" -> "Na"
+            "ZN" -> "Zn"
+            "NACL" -> "NaCl"
+            else -> mapped
         }
     }
+
+    private fun toShortSymbol(raw: String): String = normalizeNutrientSymbol(raw)
 
     private val _nutrientNorms = MutableStateFlow(loadNutrientNorms())
     val nutrientNorms: StateFlow<List<NutrientNorm>> = _nutrientNorms.asStateFlow()
