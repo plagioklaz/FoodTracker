@@ -41,6 +41,8 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
@@ -366,17 +368,48 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                         MacroSumBadge("Клетчатка", summary.totalFiber, Color(0xFF6A1B9A))
                     }
 
-                    // 4. Плотно упакованные строки микронутриентов (максимальное заполнение каждой строки по длине)
+                    // 4. Плотно упакованные строки микронутриентов (пиксельная упаковка First-Fit Decreasing по ширине экрана)
                     if (summary.nutrients.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(6.dp))
-                        val packedRows = remember(summary.nutrients, nutrientDisplayMode) {
-                            packChipsIntoTightRows(summary.nutrients, nutrientDisplayMode)
-                        }
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            packedRows.forEach { rowItems ->
+                        val textMeasurer = rememberTextMeasurer()
+                        val density = androidx.compose.ui.platform.LocalDensity.current
+                        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                            val maxRowWidthPx = constraints.maxWidth
+                            val gapPx = with(density) { 4.dp.roundToPx() }
+                            val hPadPx = with(density) { 12.dp.roundToPx() }
+
+                            val packedRows = remember(summary.nutrients, nutrientDisplayMode, maxRowWidthPx) {
+                                val measured = summary.nutrients.map { item ->
+                                    val (sym, numStr) = formatCompactChipData(item, nutrientDisplayMode)
+                                    val annotated = buildAnnotatedString {
+                                        withStyle(SpanStyle(fontWeight = FontWeight.ExtraBold)) { append("$sym: ") }
+                                        withStyle(SpanStyle(fontWeight = FontWeight.Normal)) { append(numStr) }
+                                    }
+                                    val wPx = textMeasurer.measure(
+                                        text = annotated,
+                                        style = TextStyle(fontSize = 10.sp),
+                                        maxLines = 1
+                                    ).size.width + hPadPx
+                                    item to wPx
+                                }.sortedByDescending { it.second }
+
+                                val rows = mutableListOf<Pair<MutableList<DailyNutrientTotal>, Int>>()
+                                for ((item, w) in measured) {
+                                    val targetIdx = rows.indexOfFirst { (_, used) -> used + gapPx + w <= maxRowWidthPx }
+                                    if (targetIdx != -1) {
+                                        rows[targetIdx].first.add(item)
+                                        rows[targetIdx] = rows[targetIdx].first to (rows[targetIdx].second + gapPx + w)
+                                    } else {
+                                        rows.add(mutableListOf(item) to w)
+                                    }
+                                }
+                                rows.map { it.first }
+                            }
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                packedRows.forEach { rowItems ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -438,6 +471,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                                     }
                                 }
                             }
+                        }
                         }
                     }
                 }
@@ -574,25 +608,29 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("База продуктов", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         FilledTonalButton(
                             onClick = {
                                 showDatabaseSheet = false
                                 showQuickCaloriesDialog = true
                             },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier.height(36.dp)
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.height(38.dp)
                         ) {
-                            Icon(Icons.Default.Bolt, contentDescription = "Быстрые калории", modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(3.dp))
-                            Text("Ккал", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                        Button(onClick = {
-                            prefilledData = null; startCameraImmediately = false; isCreatingNewProduct = true
-                        }) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Новый")
+                            Text("Ккал", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Button(
+                            onClick = {
+                                prefilledData = null; startCameraImmediately = false; isCreatingNewProduct = true
+                            },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.height(38.dp)
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Новый", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -833,6 +871,15 @@ fun DiaryRowItem(
                         .size(58.dp),
                     contentScale = ContentScale.Crop
                 )
+            } else if (item.product.usageCount < 0) {
+                Box(
+                    modifier = Modifier
+                        .size(58.dp)
+                        .background(MaterialTheme.colorScheme.secondaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Default.Bolt, contentDescription = "Быстрые калории", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
+                }
             } else {
                 Box(
                     modifier = Modifier
