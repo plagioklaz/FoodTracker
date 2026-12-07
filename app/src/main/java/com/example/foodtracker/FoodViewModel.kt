@@ -582,15 +582,16 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
             val convertedRaw = fromGramsToUnit(rawGrams, targetUnit)
 
             val top3 = sourceGramsMap[sym]?.values
-                ?.sortedByDescending { if (useBio) it.second else it.third }
-                ?.take(3)
                 ?.map { (pName, absG, rawG) ->
                     NutrientSourceEntry(
                         productName = pName,
                         absorbedAmount = fromGramsToUnit(absG, targetUnit),
                         rawAmount = fromGramsToUnit(rawG, targetUnit)
                     )
-                } ?: emptyList()
+                }
+                ?.filter { it.rawAmount >= 0.05f || it.absorbedAmount >= 0.05f }
+                ?.sortedByDescending { if (useBio) it.absorbedAmount else it.rawAmount }
+                ?.take(3) ?: emptyList()
 
             DailyNutrientTotal(sym, convertedAbsorbed, convertedRaw, matchedNormObj?.dailyNorm, targetUnit, top3)
         }.sortedWith(compareBy({ getNutrientCategoryRank(it.name) }, { it.name.lowercase() }))
