@@ -35,6 +35,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
@@ -348,24 +349,22 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                                     color = baseSurfaceColor,
                                     modifier = Modifier.clickable { selectedNutrientDetail = n }
                                 ) {
-                                    Box(modifier = Modifier.height(IntrinsicSize.Min)) {
-                                        if (showNutrientProgressFill && hasNorm && progress > 0f) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxHeight()
-                                                    .fillMaxWidth(progress)
-                                                    .align(Alignment.CenterStart)
-                                                    .background(fillBrushColor)
-                                            )
-                                        }
-                                        Text(
-                                            text = styledChipText,
-                                            fontSize = 10.sp,
-                                            color = if (reached) Color(0xFF1B5E20) else MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                            maxLines = 1
-                                        )
-                                    }
+                                    Text(
+                                        text = styledChipText,
+                                        fontSize = 10.sp,
+                                        color = if (reached) Color(0xFF1B5E20) else MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier
+                                            .drawBehind {
+                                                if (showNutrientProgressFill && hasNorm && progress > 0f) {
+                                                    drawRect(
+                                                        color = fillBrushColor,
+                                                        size = size.copy(width = size.width * progress)
+                                                    )
+                                                }
+                                            }
+                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                        maxLines = 1
+                                    )
                                 }
                             }
                         }
