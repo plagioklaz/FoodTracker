@@ -130,6 +130,78 @@ fun normalizeNutrientNameClient(raw: String): String {
     }
 }
 
+fun formatCompactVal(v: Float): String {
+    val absV = kotlin.math.abs(v)
+    return when {
+        absV >= 10f -> kotlin.math.round(v).toInt().toString()
+        else -> {
+            val r = kotlin.math.round(v * 10f) / 10f
+            if (r % 1f == 0f) r.toInt().toString() else String.format(Locale.US, "%.1f", r)
+        }
+    }
+}
+
+fun formatCompactChipData(n: DailyNutrientTotal, displayMode: Int): Pair<String, String> {
+    var absVal = n.totalAmount
+    var rawVal = n.rawTotalAmount
+    var normVal = n.dailyNorm
+    var unit = n.unit.trim()
+
+    val maxRef = maxOf(absVal, rawVal, normVal ?: 0f)
+    if (unit.equals("мг", ignoreCase = true) && maxRef >= 1000f) {
+        absVal /= 1000f
+        rawVal /= 1000f
+        if (normVal != null) normVal /= 1000f
+        unit = "г"
+    } else if (unit.equals("мкг", ignoreCase = true) && maxRef >= 1000f) {
+        absVal /= 1000f
+        rawVal /= 1000f
+        if (normVal != null) normVal /= 1000f
+        unit = "мг"
+    }
+
+    val hasNorm = normVal != null && normVal > 0f
+    val numStr = when (displayMode) {
+        2 -> if (hasNorm) {
+            "${formatCompactVal(absVal)}/${formatCompactVal(rawVal)}/${formatCompactVal(normVal!!)} $unit"
+        } else {
+            "${formatCompactVal(absVal)}/${formatCompactVal(rawVal)} $unit"
+        }
+        else -> if (hasNorm) {
+            "${formatCompactVal(absVal)}/${formatCompactVal(normVal!!)} $unit"
+        } else {
+            "${formatCompactVal(absVal)} $unit"
+        }
+    }
+    return n.name to numStr
+}
+
+fun packChipsIntoTightRows(
+    items: List<DailyNutrientTotal>,
+    displayMode: Int,
+    maxCharsPerRow: Int = 52
+): List<List<DailyNutrientTotal>> {
+    if (items.isEmpty()) return emptyList()
+    // Оцениваем ширину каждого чипа в символах и сортируем по убыванию длины для плотной упаковки (First-Fit Decreasing)
+    val weighted = items.map { item ->
+        val (sym, numStr) = formatCompactChipData(item, displayMode)
+        val estChars = sym.length + numStr.length + 4 // +4 на двоеточие, пробел и боковые отступы плашки
+        item to estChars
+    }.sortedByDescending { it.second }
+
+    val rows = mutableListOf<Pair<MutableList<DailyNutrientTotal>, Int>>()
+    for ((item, w) in weighted) {
+        val targetRowIdx = rows.indexOfFirst { (_, used) -> used + w <= maxCharsPerRow }
+        if (targetRowIdx != -1) {
+            rows[targetRowIdx].first.add(item)
+            rows[targetRowIdx] = rows[targetRowIdx].first to (rows[targetRowIdx].second + w)
+        } else {
+            rows.add(mutableListOf(item) to w)
+        }
+    }
+    return rows.map { it.first }
+}
+
 class MainActivity : ComponentActivity() {
     private val vm: FoodViewModel by viewModels()
 
@@ -293,78 +365,76 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                         MacroSumBadge("Клетчатка", summary.totalFiber, Color(0xFF6A1B9A))
                     }
 
-                    // 4. Компактная сетка микронутриентов (3 режима отображения + цветная шкала прогресса в фоне)
+                    // 4. Плотно упакованные строки микронутриентов (максимальное заполнение каждой строки по длине)
                     if (summary.nutrients.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(6.dp))
-                        FlowRow(
+                        val packedRows = remember(summary.nutrients, nutrientDisplayMode) {
+                            packChipsIntoTightRows(summary.nutrients, nutrientDisplayMode)
+                        }
+                        Column(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            summary.nutrients.forEach { n ->
-                                val hasNorm = n.dailyNorm != null && n.dailyNorm > 0f
-                                val numbersStr = when (nutrientDisplayMode) {
-                                    2 -> if (hasNorm) {
-                                        String.format(Locale.US, "%.1f/%.1f/%.0f%s", n.totalAmount, n.rawTotalAmount, n.dailyNorm, n.unit)
-                                    } else {
-                                        String.format(Locale.US, "%.1f/%.1f%s", n.totalAmount, n.rawTotalAmount, n.unit)
-                                    }
-                                    else -> if (hasNorm) {
-                                        String.format(Locale.US, "%.1f/%.0f%s", n.totalAmount, n.dailyNorm, n.unit)
-                                    } else {
-                                        String.format(Locale.US, "%.1f%s", n.totalAmount, n.unit)
-                                    }
-                                }
-                                val styledChipText = buildAnnotatedString {
-                                    withStyle(SpanStyle(fontWeight = FontWeight.ExtraBold)) {
-                                        append("${n.name}: ")
-                                    }
-                                    withStyle(SpanStyle(fontWeight = FontWeight.Normal)) {
-                                        append(numbersStr)
-                                    }
-                                }
-
-                                val progress = if (hasNorm) (n.totalAmount / n.dailyNorm!!).coerceIn(0f, 1f) else 0f
-                                val reached = hasNorm && n.totalAmount >= n.dailyNorm!!
-
-                                val fillBrushColor = if (showNutrientProgressFill && hasNorm) {
-                                    val gradColor = if (progress <= 0.5f) {
-                                        lerp(Color(0xFFEF5350), Color(0xFFFFA726), progress * 2f)
-                                    } else {
-                                        lerp(Color(0xFFFFA726), Color(0xFF66BB6A), (progress - 0.5f) * 2f)
-                                    }
-                                    gradColor.copy(alpha = 0.34f)
-                                } else {
-                                    Color.Transparent
-                                }
-
-                                val baseSurfaceColor = if (!showNutrientProgressFill && reached) {
-                                    Color(0xFFC8E6C9)
-                                } else {
-                                    MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
-                                }
-
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = baseSurfaceColor,
-                                    modifier = Modifier.clickable { selectedNutrientDetail = n }
+                            packedRows.forEach { rowItems ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Text(
-                                        text = styledChipText,
-                                        fontSize = 10.sp,
-                                        color = if (reached) Color(0xFF1B5E20) else MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier
-                                            .drawBehind {
-                                                if (showNutrientProgressFill && hasNorm && progress > 0f) {
-                                                    drawRect(
-                                                        color = fillBrushColor,
-                                                        size = size.copy(width = size.width * progress)
-                                                    )
-                                                }
+                                    rowItems.forEach { n ->
+                                        val hasNorm = n.dailyNorm != null && n.dailyNorm > 0f
+                                        val (chipSym, numbersStr) = formatCompactChipData(n, nutrientDisplayMode)
+                                        val styledChipText = buildAnnotatedString {
+                                            withStyle(SpanStyle(fontWeight = FontWeight.ExtraBold)) {
+                                                append("$chipSym: ")
                                             }
-                                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                                        maxLines = 1
-                                    )
+                                            withStyle(SpanStyle(fontWeight = FontWeight.Normal)) {
+                                                append(numbersStr)
+                                            }
+                                        }
+
+                                        val progress = if (hasNorm) (n.totalAmount / n.dailyNorm!!).coerceIn(0f, 1f) else 0f
+                                        val reached = hasNorm && n.totalAmount >= n.dailyNorm!!
+
+                                        val fillBrushColor = if (showNutrientProgressFill && hasNorm) {
+                                            val gradColor = if (progress <= 0.5f) {
+                                                lerp(Color(0xFFEF5350), Color(0xFFFFA726), progress * 2f)
+                                            } else {
+                                                lerp(Color(0xFFFFA726), Color(0xFF66BB6A), (progress - 0.5f) * 2f)
+                                            }
+                                            gradColor.copy(alpha = 0.34f)
+                                        } else {
+                                            Color.Transparent
+                                        }
+
+                                        val baseSurfaceColor = if (!showNutrientProgressFill && reached) {
+                                            Color(0xFFC8E6C9)
+                                        } else {
+                                            MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
+                                        }
+
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = baseSurfaceColor,
+                                            modifier = Modifier.clickable { selectedNutrientDetail = n }
+                                        ) {
+                                            Text(
+                                                text = styledChipText,
+                                                fontSize = 10.sp,
+                                                color = if (reached) Color(0xFF1B5E20) else MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier
+                                                    .drawBehind {
+                                                        if (showNutrientProgressFill && hasNorm && progress > 0f) {
+                                                            drawRect(
+                                                                color = fillBrushColor,
+                                                                size = size.copy(width = size.width * progress)
+                                                            )
+                                                        }
+                                                    }
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -420,12 +490,12 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = String.format(Locale.US, "• Съедено всего (валово): %.2f %s", info.rawTotalAmount, info.unit),
+                        text = String.format(Locale.US, "• Съедено всего (валово): %.1f %s", info.rawTotalAmount, info.unit),
                         fontSize = 14.sp
                     )
                     if (bioActive) {
                         Text(
-                            text = String.format(Locale.US, "• Реально усвоено (~%.0f%%): %.2f %s", bioPct, info.totalAmount, info.unit),
+                            text = String.format(Locale.US, "• Реально усвоено (~%.0f%%): %.1f %s", bioPct, info.totalAmount, info.unit),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary
