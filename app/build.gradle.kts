@@ -21,8 +21,8 @@ android {
         applicationId = "com.example.foodtracker"
         minSdk = 26
         targetSdk = 34
-        versionCode = 46
-        versionName = "1.0.46"
+        versionCode = 52
+        versionName = "1.0.52"
     }
 
     signingConfigs {

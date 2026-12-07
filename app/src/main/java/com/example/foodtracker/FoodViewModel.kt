@@ -219,12 +219,24 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         _nutrientNorms.value = valid
     }
 
-    private val _useBioavailability = MutableStateFlow(prefs.getBoolean("use_bioavailability", false))
-    val useBioavailability: StateFlow<Boolean> = _useBioavailability.asStateFlow()
+    // 0 = Съедено / норма, 1 = Усвоено / норма, 2 = Усвоено / съедено / норма
+    private val _nutrientDisplayMode = MutableStateFlow(
+        prefs.getInt("nutrient_display_mode", if (prefs.getBoolean("use_bioavailability", false)) 1 else 0)
+    )
+    val nutrientDisplayMode: StateFlow<Int> = _nutrientDisplayMode.asStateFlow()
 
-    fun setUseBioavailability(enabled: Boolean) {
-        prefs.edit().putBoolean("use_bioavailability", enabled).apply()
-        _useBioavailability.value = enabled
+    fun setNutrientDisplayMode(mode: Int) {
+        val safeMode = mode.coerceIn(0, 2)
+        prefs.edit().putInt("nutrient_display_mode", safeMode).apply()
+        _nutrientDisplayMode.value = safeMode
+    }
+
+    private val _showNutrientProgressFill = MutableStateFlow(prefs.getBoolean("show_nutrient_progress_fill", true))
+    val showNutrientProgressFill: StateFlow<Boolean> = _showNutrientProgressFill.asStateFlow()
+
+    fun setShowNutrientProgressFill(enabled: Boolean) {
+        prefs.edit().putBoolean("show_nutrient_progress_fill", enabled).apply()
+        _showNutrientProgressFill.value = enabled
     }
     private fun detectChemForm(product: Product): SupplementChemForm? {
         if (product.recipeJson.contains("chemFormId")) {
@@ -308,12 +320,12 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
 
         val baseAbsorption = when (nutrientSymbol) {
             "Fe" -> when {
-                product.isPieces -> 0.25
+                false -> 0.25
                 isMeatOrLiver || isFishOrSeafood -> 0.25
                 else -> if (hasVitCSynergy) 0.09 else 0.05
             }
             "Ca" -> when {
-                product.isPieces -> 0.35
+                false -> 0.35
                 isCruciferous -> 0.50
                 isDairyOrEgg || isFishOrSeafood -> 0.32
                 l.contains("шпинат") || l.contains("щавел") -> 0.05
@@ -321,15 +333,15 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
                 else -> 0.25
             }
             "Mg" -> when {
-                product.isPieces -> 0.40
+                false -> 0.40
                 isHighOxalateOrPhytate -> 0.25
                 else -> 0.38
             }
             "Zn" -> if (isMeatOrLiver || isFishOrSeafood || isDairyOrEgg) 0.35 else 0.15
-            "Омега3" -> if (product.isPieces || isFishOrSeafood) 0.90 else 0.10
+            "Омега3" -> if (isFishOrSeafood) 0.90 else 0.10
             "Омега9" -> 0.95
             "A" -> {
-                val rawA = if (isMeatOrLiver || isDairyOrEgg || isFishOrSeafood || product.isPieces) 0.80 else 0.20
+                val rawA = if (isMeatOrLiver || isDairyOrEgg || isFishOrSeafood) 0.80 else 0.20
                 if (hasFatSynergy) (rawA * 1.25).coerceAtMost(0.95) else rawA
             }
             "D", "E" -> if (hasFatSynergy) 0.90 else 0.70
@@ -399,7 +411,8 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val dailySummary: StateFlow<DailySummary> = combine(selectedDayDiary, _nutrientNorms, _useBioavailability) { list, norms, useBio ->
+    val dailySummary: StateFlow<DailySummary> = combine(selectedDayDiary, _nutrientNorms, _nutrientDisplayMode) { list, norms, displayMode ->
+        val useBio = displayMode == 1 || displayMode == 2
         var kcal = 0f; var p = 0f; var f = 0f; var c = 0f; var totalFiber = 0f
 
         var dayVitCMg = 0.0
@@ -554,8 +567,9 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
 
-                if (dbJsonFile != null && dbJsonFile!!.exists()) {
-                    val root = JSONObject(dbJsonFile!!.readText(Charsets.UTF_8))
+                val jsonFile = dbJsonFile
+                if (jsonFile != null && jsonFile.exists()) {
+                    val root = JSONObject(jsonFile.readText(Charsets.UTF_8))
                     val arr = root.getJSONArray("products")
                     val existing = dao.getAllProductsSync()
 
@@ -627,7 +641,8 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
                     reader.readLine()
                     var line: String?
                     while (reader.readLine().also { line = it } != null) {
-                        val parts = line!!.split(";")
+                        val currentLine = line ?: continue
+                        val parts = currentLine.split(";")
                         if (parts.size >= 6) {
                             dao.insertProduct(Product(
                                 id = parts[0].toIntOrNull() ?: 0, name = parts[1],

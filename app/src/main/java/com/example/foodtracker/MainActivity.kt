@@ -36,9 +36,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -167,6 +171,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
     val summary by vm.dailySummary.collectAsState()
+    val nutrientDisplayMode by vm.nutrientDisplayMode.collectAsState()
+    val showNutrientProgressFill by vm.showNutrientProgressFill.collectAsState()
     val diary by vm.selectedDayDiary.collectAsState()
     val products by vm.products.collectAsState()
     val searchQuery by vm.searchQuery.collectAsState()
@@ -286,7 +292,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                         MacroSumBadge("Клетчатка", summary.totalFiber, Color(0xFF6A1B9A))
                     }
 
-                    // 4. Компактная сетка микронутриентов без прокрутки (2-3 строки на одном экране)
+                    // 4. Компактная сетка микронутриентов (3 режима отображения + цветная шкала прогресса в фоне)
                     if (summary.nutrients.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(6.dp))
                         FlowRow(
@@ -295,25 +301,71 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             summary.nutrients.forEach { n ->
-                                val normText = if (n.dailyNorm != null && n.dailyNorm > 0f) {
-                                    String.format(Locale.US, "%s:%.1f/%.0f%s", n.name, n.totalAmount, n.dailyNorm, n.unit)
-                                } else {
-                                    String.format(Locale.US, "%s:%.1f%s", n.name, n.totalAmount, n.unit)
+                                val hasNorm = n.dailyNorm != null && n.dailyNorm > 0f
+                                val numbersStr = when (nutrientDisplayMode) {
+                                    2 -> if (hasNorm) {
+                                        String.format(Locale.US, "%.1f/%.1f/%.0f%s", n.totalAmount, n.rawTotalAmount, n.dailyNorm, n.unit)
+                                    } else {
+                                        String.format(Locale.US, "%.1f/%.1f%s", n.totalAmount, n.rawTotalAmount, n.unit)
+                                    }
+                                    else -> if (hasNorm) {
+                                        String.format(Locale.US, "%.1f/%.0f%s", n.totalAmount, n.dailyNorm, n.unit)
+                                    } else {
+                                        String.format(Locale.US, "%.1f%s", n.totalAmount, n.unit)
+                                    }
                                 }
-                                val reached = n.dailyNorm != null && n.dailyNorm > 0f && n.totalAmount >= n.dailyNorm
+                                val styledChipText = buildAnnotatedString {
+                                    withStyle(SpanStyle(fontWeight = FontWeight.ExtraBold)) {
+                                        append("${n.name}: ")
+                                    }
+                                    withStyle(SpanStyle(fontWeight = FontWeight.Normal)) {
+                                        append(numbersStr)
+                                    }
+                                }
+
+                                val progress = if (hasNorm) (n.totalAmount / n.dailyNorm!!).coerceIn(0f, 1f) else 0f
+                                val reached = hasNorm && n.totalAmount >= n.dailyNorm!!
+
+                                val fillBrushColor = if (showNutrientProgressFill && hasNorm) {
+                                    val gradColor = if (progress <= 0.5f) {
+                                        lerp(Color(0xFFEF5350), Color(0xFFFFA726), progress * 2f)
+                                    } else {
+                                        lerp(Color(0xFFFFA726), Color(0xFF66BB6A), (progress - 0.5f) * 2f)
+                                    }
+                                    gradColor.copy(alpha = 0.34f)
+                                } else {
+                                    Color.Transparent
+                                }
+
+                                val baseSurfaceColor = if (!showNutrientProgressFill && reached) {
+                                    Color(0xFFC8E6C9)
+                                } else {
+                                    MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
+                                }
+
                                 Surface(
                                     shape = RoundedCornerShape(6.dp),
-                                    color = if (reached) Color(0xFFC8E6C9) else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                    color = baseSurfaceColor,
                                     modifier = Modifier.clickable { selectedNutrientDetail = n }
                                 ) {
-                                    Text(
-                                        text = normText,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (reached) Color(0xFF1B5E20) else MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                        maxLines = 1
-                                    )
+                                    Box(modifier = Modifier.height(IntrinsicSize.Min)) {
+                                        if (showNutrientProgressFill && hasNorm && progress > 0f) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxHeight()
+                                                    .fillMaxWidth(progress)
+                                                    .align(Alignment.CenterStart)
+                                                    .background(fillBrushColor)
+                                            )
+                                        }
+                                        Text(
+                                            text = styledChipText,
+                                            fontSize = 10.sp,
+                                            color = if (reached) Color(0xFF1B5E20) else MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            maxLines = 1
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -359,32 +411,56 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
     }
 
     selectedNutrientDetail?.let { info ->
+        val bioActive = nutrientDisplayMode == 1 || nutrientDisplayMode == 2
+        val bioPct = if (info.rawTotalAmount > 0f) ((info.totalAmount / info.rawTotalAmount) * 100f).coerceIn(0f, 100f) else 100f
+        val normPct = if (info.dailyNorm != null && info.dailyNorm > 0f) (info.totalAmount / info.dailyNorm) * 100f else null
+
         AlertDialog(
             onDismissRequest = { selectedNutrientDetail = null },
-            title = { Text("Нутриент: ${info.name}", fontSize = 17.sp) },
+            title = { Text("Нутриент: ${info.name}", fontSize = 17.sp, fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = String.format(Locale.US, "Всего в съеденной еде: %.2f %s", info.rawTotalAmount, info.unit),
+                        text = String.format(Locale.US, "• Съедено всего (валово): %.2f %s", info.rawTotalAmount, info.unit),
                         fontSize = 14.sp
                     )
-                    Text(
-                        text = String.format(Locale.US, "Реально усвоено (с учётом биодоступности): %.2f %s", info.totalAmount, info.unit),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    if (info.dailyNorm != null && info.dailyNorm > 0f) {
+                    if (bioActive) {
                         Text(
-                            text = String.format(Locale.US, "Суточная норма: %.0f %s", info.dailyNorm, info.unit),
-                            fontSize = 13.sp,
+                            text = String.format(Locale.US, "• Реально усвоено (~%.0f%%): %.2f %s", bioPct, info.totalAmount, info.unit),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    } else {
+                        Text(
+                            text = "Режим биодоступности сейчас выключен (включите режим 2 или 3 в настройках для расчёта всасывания).",
+                            fontSize = 12.sp,
                             color = Color.Gray
+                        )
+                    }
+                    if (info.dailyNorm != null && info.dailyNorm > 0f && normPct != null) {
+                        val barProg = (normPct / 100f).coerceIn(0f, 1f)
+                        val barColor = if (barProg <= 0.5f) {
+                            lerp(Color(0xFFEF5350), Color(0xFFFFA726), barProg * 2f)
+                        } else {
+                            lerp(Color(0xFFFFA726), Color(0xFF66BB6A), (barProg - 0.5f) * 2f)
+                        }
+                        Text(
+                            text = String.format(Locale.US, "• Суточная норма: %.0f %s (выполнено %.0f%%)", info.dailyNorm, info.unit, normPct),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        LinearProgressIndicator(
+                            progress = { barProg },
+                            color = barColor,
+                            trackColor = Color.LightGray.copy(alpha = 0.35f),
+                            modifier = Modifier.fillMaxWidth().height(8.dp)
                         )
                     }
                 }
             },
             confirmButton = {
-                Button(onClick = { selectedNutrientDetail = null }) { Text("Закрыть") }
+                Button(onClick = { selectedNutrientDetail = null }) { Text("Понятно") }
             }
         )
     }
@@ -612,7 +688,7 @@ fun ProductRowItem(
                 Text(
                     text = String.format(
                         Locale.US,
-                        "100${if (product.isPieces) "шт" else "г"}: %.0f ккал • Б:%.1f Ж:%.1f У:%.1f",
+                        "100${if (false) "шт" else "г"}: %.0f ккал • Б:%.1f Ж:%.1f У:%.1f",
                         product.kcalPer100, product.proteinPer100, product.fatPer100, product.carbsPer100
                     ),
                     fontSize = 12.sp,
@@ -622,7 +698,7 @@ fun ProductRowItem(
                 )
                 if (product.portionWeightGrams != null && product.portionKcal != null) {
                     Text(
-                        text = String.format(Locale.US, "Порция (%.0f%s): %.0f ккал", product.portionWeightGrams, if (product.isPieces) "шт" else "г", product.portionKcal),
+                        text = String.format(Locale.US, "Порция (%.0f%s): %.0f ккал", product.portionWeightGrams, if (false) "шт" else "г", product.portionKcal),
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Medium
@@ -697,7 +773,7 @@ fun DiaryRowItem(
                         Locale.US,
                         "%.0f%s • %.0f ккал (Б:%.1f Ж:%.1f У:%.1f)",
                         item.entry.gramsConsumed,
-                        if (item.product.isPieces) "шт" else "г",
+                        if (false) "шт" else "г",
                         kcal,
                         item.product.proteinPer100 * ratio,
                         item.product.fatPer100 * ratio,
@@ -939,7 +1015,6 @@ fun ProductEditorDialog(
     var carbs100 by remember { mutableStateOf(prefilledData?.carbs?.toString() ?: product?.carbsPer100?.toString() ?: "") }
     var fiber100 by remember { mutableStateOf(prefilledData?.fiber?.toString() ?: product?.fiberPer100?.takeIf { it > 0f }?.toString() ?: "") }
     var portionGrams by remember { mutableStateOf(prefilledData?.weightGrams?.toString() ?: product?.portionWeightGrams?.toString() ?: "") }
-    var isPieces by remember { mutableStateOf(product?.isPieces ?: false) }
     var selectedChemFormId by remember {
         mutableStateOf(
             try {
@@ -1058,7 +1133,7 @@ fun ProductEditorDialog(
 
     val takeLabelPictureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
         if (success && labelCameraUri != null) {
-            uriToBitmap(context, labelCameraUri!!)?.let { bmp ->
+            labelCameraUri?.let { uriToBitmap(context, it) }?.let { bmp ->
                 // Сохраняем снимок и открываем рамку обрезки, чтобы выделить только белую этикетку без фона
                 rawLabelPathForCrop = parser.saveBitmapToInternalStorage(bmp)
             }
@@ -1163,9 +1238,9 @@ fun ProductEditorDialog(
         )
     }
 
-    if (rawLabelPathForCrop != null && File(rawLabelPathForCrop!!).exists()) {
+    rawLabelPathForCrop?.takeIf { File(it).exists() }?.let { validLabelPath ->
         ImageCropperDialog(
-            imagePath = rawLabelPathForCrop!!,
+            imagePath = validLabelPath,
             parser = parser,
             onDismiss = { rawLabelPathForCrop = null },
             onImageSaved = { croppedPath ->
@@ -1188,9 +1263,10 @@ fun ProductEditorDialog(
         )
     }
 
-    if (showImageCropper && photoPath != null && File(photoPath!!).exists()) {
+    val currentPhotoForCrop = photoPath
+    if (showImageCropper && currentPhotoForCrop != null && File(currentPhotoForCrop).exists()) {
         ImageCropperDialog(
-            imagePath = photoPath!!,
+            imagePath = currentPhotoForCrop,
             parser = parser,
             onDismiss = { showImageCropper = false },
             onImageSaved = { updatedPath -> photoPath = updatedPath; showImageCropper = false }
@@ -1717,12 +1793,14 @@ fun ProductEditorDialog(
                                     portionWeightGrams = portionGrams.replace(",", ".").toFloatOrNull(),
                                     photoPath = photoPath,
                                     extraNutrients = Product.nutrientsToJson(nutrientsList.map { it.copy(name = normalizeNutrientNameClient(it.name)) }),
-                                    recipeJson = if (isPieces && selectedChemFormId != "elemental_direct") {
-                                        org.json.JSONObject().apply { put("chemFormId", selectedChemFormId) }.toString()
+                                    recipeJson = if (selectedChemFormId != "elemental_direct") {
+                                        val baseJsonStr = Product.recipeToJson(cookedWeightText.replace(",", ".").toFloatOrNull(), recipeItems)
+                                        val obj = if (baseJsonStr.isNotBlank()) org.json.JSONObject(baseJsonStr) else org.json.JSONObject()
+                                        obj.put("chemFormId", selectedChemFormId).toString()
                                     } else {
                                         Product.recipeToJson(cookedWeightText.replace(",", ".").toFloatOrNull(), recipeItems)
                                     },
-                                    isPieces = isPieces,
+                                    isPieces = false,
                                     usageCount = product?.usageCount ?: 0,
                                     createdAt = product?.createdAt ?: System.currentTimeMillis()
                                 )
@@ -1743,7 +1821,8 @@ fun SettingsDialog(
 ) {
     val context = LocalContext.current
     val savedNorms by vm.nutrientNorms.collectAsState()
-    val useBioavailability by vm.useBioavailability.collectAsState()
+    val nutrientDisplayMode by vm.nutrientDisplayMode.collectAsState()
+    val showNutrientProgressFill by vm.showNutrientProgressFill.collectAsState()
     val editableNorms = remember { mutableStateListOf<NutrientNorm>().apply { addAll(savedNorms) } }
 
     val exportZipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
@@ -1786,27 +1865,56 @@ fun SettingsDialog(
             ) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
                     modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text("Учёт биодоступности", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Column(modifier = Modifier.padding(10.dp)) {
+                        Text("Формат нутриентов и биодоступность:", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(4.dp))
+                        val modeOptions = listOf(
+                            0 to "1. Съедено / норма (без пересчёта биодоступности)",
+                            1 to "2. Усвоено / норма (с расчётом биодоступности)",
+                            2 to "3. Усвоено / съедено / норма (0.2/0.4/100)"
+                        )
+                        modeOptions.forEach { (mIdx, mLabel) ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { vm.setNutrientDisplayMode(mIdx) }
+                                    .padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(
+                                    selected = nutrientDisplayMode == mIdx,
+                                    onClick = { vm.setNutrientDisplayMode(mIdx) },
+                                    modifier = Modifier.size(30.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(mLabel, fontSize = 11.sp, lineHeight = 14.sp)
+                            }
+                        }
+
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 6.dp),
+                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.15f)
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
                             Text(
-                                "Пересчёт реально усвоенного в ЖКТ по всем продуктам и БАДам (учёт форм Mg, хиральности L/DL, гемового Fe, ЭПК/ДГК, синергии C и жиров)",
+                                text = "Цветная шкала прогресса в плашках (красный → жёлтый → зелёный)",
                                 fontSize = 11.sp,
-                                color = Color.DarkGray,
-                                lineHeight = 14.sp
+                                lineHeight = 14.sp,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp)
+                            )
+                            Switch(
+                                checked = showNutrientProgressFill,
+                                onCheckedChange = { vm.setShowNutrientProgressFill(it) }
                             )
                         }
-                        Switch(
-                            checked = useBioavailability,
-                            onCheckedChange = { vm.setUseBioavailability(it) }
-                        )
                     }
                 }
 
