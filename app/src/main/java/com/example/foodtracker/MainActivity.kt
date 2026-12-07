@@ -450,23 +450,30 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                                         rowItems.forEach { n ->
                                             val hasNorm = n.dailyNorm != null && n.dailyNorm > 0f
                                             val (chipSym, numbersStr) = formatCompactChipData(n, nutrientDisplayMode)
+                                            val isLimitNutrient = n.name.equals("NaCl", ignoreCase = true) || n.name.equals("Na", ignoreCase = true)
                                             val progress = if (hasNorm) (n.totalAmount / n.dailyNorm!!).coerceIn(0f, 1f) else 0f
                                             val reached = hasNorm && n.totalAmount >= n.dailyNorm!!
-                                            val textColor = if (reached) Color(0xFF1B5E20) else MaterialTheme.colorScheme.onSurface
+                                            val textColor = when {
+                                                isLimitNutrient && reached -> Color(0xFFB71C1C)
+                                                !isLimitNutrient && reached -> Color(0xFF1B5E20)
+                                                else -> MaterialTheme.colorScheme.onSurface
+                                            }
 
                                             val fillBrushColor = if (showNutrientProgressFill && hasNorm) {
+                                                val startColor = if (isLimitNutrient) Color(0xFF66BB6A) else Color(0xFFEF5350)
+                                                val endColor = if (isLimitNutrient) Color(0xFFEF5350) else Color(0xFF66BB6A)
                                                 val gradColor = if (progress <= 0.5f) {
-                                                    lerp(Color(0xFFEF5350), Color(0xFFFFA726), progress * 2f)
+                                                    lerp(startColor, Color(0xFFFFA726), progress * 2f)
                                                 } else {
-                                                    lerp(Color(0xFFFFA726), Color(0xFF66BB6A), (progress - 0.5f) * 2f)
+                                                    lerp(Color(0xFFFFA726), endColor, (progress - 0.5f) * 2f)
                                                 }
-                                                gradColor.copy(alpha = 0.34f)
+                                                gradColor.copy(alpha = 0.36f)
                                             } else {
                                                 Color.Transparent
                                             }
 
                                             val baseSurfaceColor = if (!showNutrientProgressFill && reached) {
-                                                Color(0xFFC8E6C9)
+                                                if (isLimitNutrient) Color(0xFFFFCDD2) else Color(0xFFC8E6C9)
                                             } else {
                                                 MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
                                             }
@@ -580,11 +587,14 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                         )
                     }
                     if (info.dailyNorm != null && info.dailyNorm > 0f && normPct != null) {
+                        val isLimit = info.name.equals("NaCl", ignoreCase = true) || info.name.equals("Na", ignoreCase = true)
                         val barProg = (normPct / 100f).coerceIn(0f, 1f)
+                        val sCol = if (isLimit) Color(0xFF66BB6A) else Color(0xFFEF5350)
+                        val eCol = if (isLimit) Color(0xFFEF5350) else Color(0xFF66BB6A)
                         val barColor = if (barProg <= 0.5f) {
-                            lerp(Color(0xFFEF5350), Color(0xFFFFA726), barProg * 2f)
+                            lerp(sCol, Color(0xFFFFA726), barProg * 2f)
                         } else {
-                            lerp(Color(0xFFFFA726), Color(0xFF66BB6A), (barProg - 0.5f) * 2f)
+                            lerp(Color(0xFFFFA726), eCol, (barProg - 0.5f) * 2f)
                         }
                         Text(
                             text = String.format(Locale.US, "• Суточная норма: %.0f %s (выполнено %.0f%%)", info.dailyNorm, info.unit, normPct),
@@ -2113,7 +2123,7 @@ fun SettingsDialog(
                 }
 
                 Text(
-                    "Нормы используются в сводке шапки, если витамин или минерал есть в съеденных продуктах:",
+                    "Отметьте галочкой нутриенты, которые нужно показывать в плашках на главном экране:",
                     fontSize = 12.sp,
                     color = Color.Gray
                 )
@@ -2128,12 +2138,17 @@ fun SettingsDialog(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Checkbox(
+                            checked = item.enabled,
+                            onCheckedChange = { editableNorms[index] = item.copy(enabled = it) },
+                            modifier = Modifier.size(30.dp)
+                        )
                         OutlinedTextField(
                             value = item.name,
                             onValueChange = { editableNorms[index] = item.copy(name = it) },
                             placeholder = { Text("Нутриент", fontSize = 12.sp) },
                             singleLine = true,
-                            modifier = Modifier.weight(1.4f)
+                            modifier = Modifier.weight(1.3f)
                         )
                         OutlinedTextField(
                             value = valStr,

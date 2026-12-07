@@ -58,7 +58,8 @@ val SUPPLEMENT_CHEM_FORMS = listOf(
 data class NutrientNorm(
     val name: String,
     val dailyNorm: Float,
-    val unit: String
+    val unit: String,
+    val enabled: Boolean = true
 )
 
 data class DailyNutrientTotal(
@@ -189,7 +190,7 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
             val arr = JSONArray(raw)
             val loaded = (0 until arr.length()).map { i ->
                 val o = arr.getJSONObject(i)
-                NutrientNorm(o.getString("name"), o.getDouble("norm").toFloat(), o.optString("unit", "мг"))
+                NutrientNorm(o.getString("name"), o.getDouble("norm").toFloat(), o.optString("unit", "мг"), o.optBoolean("enabled", true))
             }.toMutableList()
             for (idx in loaded.indices) {
                 if (loaded[idx].name.equals("Соль", ignoreCase = true)) {
@@ -213,6 +214,7 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
                 put("name", n.name.trim())
                 put("norm", n.dailyNorm.toDouble())
                 put("unit", n.unit.trim().ifBlank { "мг" })
+                put("enabled", n.enabled)
             })
         }
         prefs.edit().putString("nutrient_norms_json", arr.toString()).apply()
@@ -456,9 +458,10 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        val totals = nutrientGramsMap.map { (sym, triple) ->
+        val totals = nutrientGramsMap.mapNotNull { (sym, triple) ->
             val (absorbedGrams, rawGrams, fallbackUnit) = triple
             val matchedNormObj = norms.firstOrNull { toShortSymbol(it.name).equals(sym, ignoreCase = true) }
+            if (matchedNormObj != null && !matchedNormObj.enabled) return@mapNotNull null
             val targetUnit = matchedNormObj?.unit?.trim()?.ifBlank { fallbackUnit } ?: fallbackUnit
             val convertedAbsorbed = fromGramsToUnit(absorbedGrams, targetUnit)
             val convertedRaw = fromGramsToUnit(rawGrams, targetUnit)
