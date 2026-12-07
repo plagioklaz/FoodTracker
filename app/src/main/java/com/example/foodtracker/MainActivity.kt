@@ -315,7 +315,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .clickable { showDatePicker = true }
-                                    .padding(horizontal = 5.dp, vertical = 2.dp)
+                                    .padding(horizontal = 4.dp, vertical = 2.dp)
                             ) {
                                 Icon(Icons.Default.CalendarToday, contentDescription = null, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary)
                                 Spacer(Modifier.width(4.dp))
@@ -376,22 +376,24 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                             val maxRowWidthPx = constraints.maxWidth
                             val gapPx = with(density) { 3.dp.roundToPx() }
-                            val hPadPx = with(density) { 11.dp.roundToPx() }
+                            val hPadPx = with(density) { 9.dp.roundToPx() } // 4.dp слева + 4.dp справа + 1.dp запас
 
                             val packedRows = remember(summary.nutrients, nutrientDisplayMode, maxRowWidthPx) {
                                 val measured = summary.nutrients.map { item ->
                                     val (sym, numStr) = formatCompactChipData(item, nutrientDisplayMode)
-                                    val annotated = buildAnnotatedString {
-                                        withStyle(SpanStyle(fontWeight = FontWeight.ExtraBold)) { append("$sym: ") }
-                                        withStyle(SpanStyle(fontWeight = FontWeight.Normal)) { append(numStr) }
-                                    }
-                                    val wPx = textMeasurer.measure(
-                                        text = annotated,
-                                        style = TextStyle(fontSize = 10.sp),
+                                    val symW = textMeasurer.measure(
+                                        text = "$sym: ",
+                                        style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold),
                                         softWrap = false,
                                         maxLines = 1
-                                    ).size.width + hPadPx
-                                    item to wPx
+                                    ).size.width
+                                    val numW = textMeasurer.measure(
+                                        text = numStr,
+                                        style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Normal),
+                                        softWrap = false,
+                                        maxLines = 1
+                                    ).size.width
+                                    item to (symW + numW + hPadPx)
                                 }.sortedByDescending { it.second }
 
                                 val rows = mutableListOf<Pair<MutableList<DailyNutrientTotal>, Int>>()
@@ -456,7 +458,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                                                             )
                                                         }
                                                     }
-                                                    .padding(horizontal = 5.dp, vertical = 2.dp)
+                                                    .padding(horizontal = 4.dp, vertical = 2.dp)
                                             ) {
                                                 Text(
                                                     text = "$chipSym: ",
