@@ -375,15 +375,15 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                         val textMeasurer = rememberTextMeasurer()
                         val density = androidx.compose.ui.platform.LocalDensity.current
                         val chipTextStyle = TextStyle(
-                            fontSize = 9.5.sp,
-                            lineHeight = 11.sp,
+                            fontSize = 13.sp,
+                            lineHeight = 16.sp,
                             letterSpacing = 0.sp,
                             platformStyle = PlatformTextStyle(includeFontPadding = false)
                         )
                         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                             val maxRowWidthPx = constraints.maxWidth
                             val gapPx = with(density) { 3.dp.roundToPx() }
-                            val hPadPx = with(density) { 8.dp.roundToPx() }
+                            val hPadPx = with(density) { 10.dp.roundToPx() }
 
                             val packedRows = remember(summary.nutrients, nutrientDisplayMode, maxRowWidthPx) {
                                 val measured = summary.nutrients.map { item ->
@@ -487,7 +487,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                                                                 )
                                                             }
                                                         }
-                                                        .padding(horizontal = 4.dp, vertical = 0.5.dp)
+                                                        .padding(horizontal = 5.dp, vertical = 1.5.dp)
                                                 ) {
                                                     Text(
                                                         text = "$chipSym:",
