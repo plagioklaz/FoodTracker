@@ -510,7 +510,7 @@ fun ProductRowItem(
                 Text(
                     text = String.format(
                         Locale.US,
-                        "100г: %.0f ккал • Б:%.1f Ж:%.1f У:%.1f",
+                        "100${if (product.isPieces) "шт" else "г"}: %.0f ккал • Б:%.1f Ж:%.1f У:%.1f",
                         product.kcalPer100, product.proteinPer100, product.fatPer100, product.carbsPer100
                     ),
                     fontSize = 12.sp,
@@ -520,7 +520,7 @@ fun ProductRowItem(
                 )
                 if (product.portionWeightGrams != null && product.portionKcal != null) {
                     Text(
-                        text = String.format(Locale.US, "Порция (%.0fг): %.0f ккал", product.portionWeightGrams, product.portionKcal),
+                        text = String.format(Locale.US, "Порция (%.0f%s): %.0f ккал", product.portionWeightGrams, if (product.isPieces) "шт" else "г", product.portionKcal),
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Medium
@@ -593,8 +593,9 @@ fun DiaryRowItem(
                 Text(
                     text = String.format(
                         Locale.US,
-                        "%.0fг • %.0f ккал (Б:%.1f Ж:%.1f У:%.1f)",
+                        "%.0f%s • %.0f ккал (Б:%.1f Ж:%.1f У:%.1f)",
                         item.entry.gramsConsumed,
+                        if (item.product.isPieces) "шт" else "г",
                         kcal,
                         item.product.proteinPer100 * ratio,
                         item.product.fatPer100 * ratio,
@@ -636,7 +637,7 @@ fun AddConsumptionDialog(
                 OutlinedTextField(
                     value = gramsText,
                     onValueChange = { gramsText = it },
-                    label = { Text("Вес (граммы)") },
+                    label = { Text(if (product.isPieces) "Количество (шт / капли / капсулы)" else "Вес (граммы)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -694,7 +695,7 @@ fun EditDiaryEntryDialog(
                 OutlinedTextField(
                     value = gramsText,
                     onValueChange = { gramsText = it },
-                    label = { Text("Съедено (граммы)") },
+                    label = { Text(if (item.product.isPieces) "Принято (шт / капли / капсулы)" else "Съедено (граммы)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -740,6 +741,7 @@ fun ProductEditorDialog(
     var carbs100 by remember { mutableStateOf(prefilledData?.carbs?.toString() ?: product?.carbsPer100?.toString() ?: "") }
     var fiber100 by remember { mutableStateOf(prefilledData?.fiber?.toString() ?: product?.fiberPer100?.takeIf { it > 0f }?.toString() ?: "") }
     var portionGrams by remember { mutableStateOf(prefilledData?.weightGrams?.toString() ?: product?.portionWeightGrams?.toString() ?: "") }
+    var isPieces by remember { mutableStateOf(product?.isPieces ?: false) }
 
     val nutrientsList = remember {
         mutableStateListOf<NutrientItem>().apply {
@@ -1185,7 +1187,7 @@ fun ProductEditorDialog(
                     OutlinedTextField(
                         value = fiber100,
                         onValueChange = { fiber100 = it },
-                        label = { Text("Клетчатка/100г", fontSize = 12.sp) },
+                        label = { Text(if (isPieces) "Клетч./100шт" else "Клетчатка/100г", fontSize = 12.sp) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
@@ -1193,10 +1195,27 @@ fun ProductEditorDialog(
                     OutlinedTextField(
                         value = portionGrams,
                         onValueChange = { portionGrams = it },
-                        label = { Text("Порция (г)", fontSize = 12.sp) },
+                        label = { Text(if (isPieces) "Порция (шт)" else "Порция (г)", fontSize = 12.sp) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = if (isPieces) "Учёт в шт (капли/капсулы — данные на 100 шт)" else "Обычный продукт (данные на 100 г)",
+                        fontSize = 11.sp,
+                        color = Color.DarkGray,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(
+                        checked = isPieces,
+                        onCheckedChange = { isPieces = it }
                     )
                 }
                 if (calculatedPortionKcal != null) {
@@ -1431,6 +1450,7 @@ fun ProductEditorDialog(
                                     photoPath = photoPath,
                                     extraNutrients = Product.nutrientsToJson(nutrientsList),
                                     recipeJson = Product.recipeToJson(cookedWeightText.replace(",", ".").toFloatOrNull(), recipeItems),
+                                    isPieces = isPieces,
                                     usageCount = product?.usageCount ?: 0,
                                     createdAt = product?.createdAt ?: System.currentTimeMillis()
                                 )
@@ -1451,6 +1471,7 @@ fun SettingsDialog(
 ) {
     val context = LocalContext.current
     val savedNorms by vm.nutrientNorms.collectAsState()
+    val useBioavailability by vm.useBioavailability.collectAsState()
     val editableNorms = remember { mutableStateListOf<NutrientNorm>().apply { addAll(savedNorms) } }
 
     val exportZipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
@@ -1491,6 +1512,32 @@ fun SettingsDialog(
                     .padding(14.dp)
                     .verticalScroll(rememberScrollState())
             ) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("Учёт биодоступности", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "Пересчёт усвоения в шапке: раст. Fe ×25%, раст. Омега-3 ×15%, Ca из злаков/шпината ×30%",
+                                fontSize = 11.sp,
+                                color = Color.DarkGray,
+                                lineHeight = 14.sp
+                            )
+                        }
+                        Switch(
+                            checked = useBioavailability,
+                            onCheckedChange = { vm.setUseBioavailability(it) }
+                        )
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,

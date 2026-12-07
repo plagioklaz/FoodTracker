@@ -53,9 +53,10 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
 
     private val defaultNorms = listOf(
         NutrientNorm("Клетчатка", 30.0f, "г"),
-        NutrientNorm("Соль", 5.0f, "г"),
+        NutrientNorm("NaCl", 5.0f, "г"),
         NutrientNorm("I", 150f, "мкг"),
         NutrientNorm("Омега3", 1.0f, "г"),
+        NutrientNorm("Омега9", 20.0f, "г"),
         NutrientNorm("Na", 2000f, "мг"),
         NutrientNorm("Ca", 1000f, "мг"),
         NutrientNorm("Fe", 14f, "мг"),
@@ -107,6 +108,7 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
             l == "калий" -> "K"
             l == "фосфор" -> "P"
             l == "натрий" -> "Na"
+            l == "соль" -> "NaCl"
             l == "йод" -> "I"
             l.startsWith("омега") -> "Омега3"
             l.startsWith("витамин ") -> raw.trim().substring(8).trim()
@@ -125,11 +127,49 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
                 val o = arr.getJSONObject(i)
                 NutrientNorm(o.getString("name"), o.getDouble("norm").toFloat(), o.optString("unit", "мг"))
             }.toMutableList()
+            for (idx in loaded.indices) {
+                if (loaded[idx].name.equals("Соль", ignoreCase = true)) {
+                    loaded[idx] = loaded[idx].copy(name = "NaCl")
+                }
+            }
             if (loaded.none { it.name.equals("I", ignoreCase = true) }) loaded.add(NutrientNorm("I", 150f, "мкг"))
             if (loaded.none { it.name.equals("Омега3", ignoreCase = true) }) loaded.add(NutrientNorm("Омега3", 1.0f, "г"))
+            if (loaded.none { it.name.equals("Омега9", ignoreCase = true) }) loaded.add(NutrientNorm("Омега9", 20.0f, "г"))
             loaded
         } catch (_: Exception) {
             defaultNorms
+        }
+    }
+
+    private val _useBioavailability = MutableStateFlow(prefs.getBoolean("use_bioavailability", false))
+    val useBioavailability: StateFlow<Boolean> = _useBioavailability.asStateFlow()
+
+    fun setUseBioavailability(enabled: Boolean) {
+        prefs.edit().putBoolean("use_bioavailability", enabled).apply()
+        _useBioavailability.value = enabled
+    }
+
+    private fun getBioavailabilityFactor(product: Product, nutrientSymbol: String): Double {
+        if (product.isPieces) return 1.0
+        val l = product.name.lowercase()
+        val isAnimalOrFish = listOf(
+            "мяс", "говядин", "свинин", "баранин", "телятин", "фарш", "печен",
+            "куриц", "индейк", "грудк", "филе", "утк", "колбас", "сосиск",
+            "рыб", "лосос", "семг", "форел", "скумбр", "сельд", "треск", "минтай", "хек", "тунец", "креветк", "кальмар", "морепродукт",
+            "яйц", "творог", "сыр", "молок", "кефир", "йогурт", "сметан", "сливк", "масло сливоч"
+        ).any { l.contains(it) }
+
+        return when (nutrientSymbol) {
+            "Fe" -> if (isAnimalOrFish) 1.0 else 0.25
+            "Омега3" -> {
+                val isMarine = listOf("рыб", "лосос", "семг", "форел", "скумбр", "сельд", "треск", "минтай", "хек", "тунец", "креветк", "кальмар", "морепродукт", "омега").any { l.contains(it) }
+                if (isMarine) 1.0 else 0.15
+            }
+            "Ca" -> {
+                val isHighBioCa = isAnimalOrFish || listOf("брокколи", "пекинск", "капуст").any { l.contains(it) }
+                if (isHighBioCa) 1.0 else 0.30
+            }
+            else -> 1.0
         }
     }
 
@@ -200,7 +240,7 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val dailySummary: StateFlow<DailySummary> = combine(selectedDayDiary, _nutrientNorms) { list, norms ->
+    val dailySummary: StateFlow<DailySummary> = combine(selectedDayDiary, _nutrientNorms, _useBioavailability) { list, norms, useBio ->
         var kcal = 0f; var p = 0f; var f = 0f; var c = 0f
         val nutrientMap = linkedMapOf<Pair<String, String>, Float>()
 
@@ -220,7 +260,8 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
                 val sym = toShortSymbol(n.name)
                 if (!sym.equals("Клетчатка", ignoreCase = true)) {
                     val u = n.unit.trim().ifBlank { "мг" }
-                    val addedGrams = (n.amountPer100 * r).toDouble() * unitToGramsFactor(u)
+                    val bioFactor = if (useBio) getBioavailabilityFactor(item.product, sym) else 1.0
+                    val addedGrams = (n.amountPer100 * r).toDouble() * unitToGramsFactor(u) * bioFactor
                     val prev = nutrientGramsMap[sym]
                     if (prev == null) {
                         nutrientGramsMap[sym] = addedGrams to u
@@ -294,6 +335,7 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
                                 put("photoEntry", photoEntryName)
                                 put("nutrients", p.extraNutrients)
                                 put("recipe", p.recipeJson)
+                                put("isPieces", p.isPieces)
                                 put("usage", p.usageCount)
                                 put("createdAt", p.createdAt)
                             })
@@ -374,6 +416,7 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
                                 photoPath = restoredPhotoPath,
                                 extraNutrients = o.optString("nutrients", ""),
                                 recipeJson = o.optString("recipe", ""),
+                                isPieces = o.optBoolean("isPieces", false),
                                 usageCount = o.optInt("usage", 0),
                                 createdAt = o.optLong("createdAt", System.currentTimeMillis())
                             )

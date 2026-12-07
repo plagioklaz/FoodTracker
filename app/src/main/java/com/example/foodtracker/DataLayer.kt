@@ -32,7 +32,8 @@ data class Product(
     val portionWeightGrams: Float? = null,
     val photoPath: String? = null,
     val extraNutrients: String = "",
-    val recipeJson: String = "", // JSON: {"finalWeight": 404.0, "items": [...]}
+    val recipeJson: String = "",
+    val isPieces: Boolean = false, // true = учет в штуках (капли, капсулы, яйца)
     val usageCount: Int = 0,
     val createdAt: Long = System.currentTimeMillis()
 ) {
@@ -168,7 +169,7 @@ interface FoodDao {
     suspend fun deleteDiaryEntry(entry: DiaryEntry)
 }
 
-@Database(entities = [Product::class, DiaryEntry::class], version = 3, exportSchema = false)
+@Database(entities = [Product::class, DiaryEntry::class], version = 4, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun foodDao(): FoodDao
 
@@ -187,10 +188,16 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE products ADD COLUMN isPieces INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "food_tracker_db")
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build().also { INSTANCE = it }
             }
         }

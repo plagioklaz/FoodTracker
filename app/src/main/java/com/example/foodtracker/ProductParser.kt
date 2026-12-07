@@ -247,7 +247,7 @@ class ProductParser(private val context: Context) {
                         ?: calculateRecipeFiber(pName, ingred)
 
                     val items = mutableListOf<NutrientItem>()
-                    nutr?.optDouble("salt_100g", -1.0)?.toFloat()?.takeIf { it > 0f }?.let { items.add(NutrientItem("Соль", it, "г")) }
+                    nutr?.optDouble("salt_100g", -1.0)?.toFloat()?.takeIf { it > 0f }?.let { items.add(NutrientItem("NaCl", it, "г")) }
                     nutr?.optDouble("calcium_100g", -1.0)?.toFloat()?.takeIf { it > 0f }?.let { items.add(NutrientItem("Ca", it * 1000f, "мг")) }
                     nutr?.optDouble("iron_100g", -1.0)?.toFloat()?.takeIf { it > 0f }?.let { items.add(NutrientItem("Fe", it * 1000f, "мг")) }
                     nutr?.optDouble("vitamin-c_100g", -1.0)?.toFloat()?.takeIf { it > 0f }?.let { items.add(NutrientItem("C", it * 1000f, "мг")) }
@@ -266,7 +266,7 @@ class ProductParser(private val context: Context) {
         val fiber: Float = 0f, val salt: Float = 0f, val ca: Float = 0f, val fe: Float = 0f, val mg: Float = 0f,
         val k: Float = 0f, val p: Float = 0f, val vitC: Float = 0f, val vitD: Float = 0f,
         val vitB1: Float = 0f, val vitB2: Float = 0f, val vitB6: Float = 0f, val vitB12: Float = 0f, val vitE: Float = 0f,
-        val iodine: Float = 0f, val omega3: Float = 0f
+        val iodine: Float = 0f, val omega3: Float = 0f, val omega9: Float = 0f
     )
 
     private val rawIngredientsDb: List<Pair<List<String>, RawProfile>> = listOf(
@@ -293,7 +293,7 @@ class ProductParser(private val context: Context) {
         listOf("кураг", "урюк", "абрикос") to RawProfile(fiber = 7.3f, salt = 0.02f, ca = 55f, fe = 3.2f, mg = 48f, k = 1160f, p = 108f, vitC = 4f, vitE = 4.3f),
         listOf("чернослив", "слив") to RawProfile(fiber = 7.1f, salt = 0.01f, ca = 43f, fe = 1.5f, mg = 41f, k = 732f, p = 69f, vitB6 = 0.20f, vitE = 0.8f),
         listOf("финик", "инжир") to RawProfile(fiber = 7.5f, salt = 0.01f, ca = 64f, fe = 1.5f, mg = 54f, k = 696f, p = 62f, vitB6 = 0.25f),
-        listOf("оливк", "маслин") to RawProfile(fiber = 3.2f, salt = 2.1f, ca = 88f, fe = 3.3f, mg = 4f, k = 8f, p = 3f, vitE = 1.65f),
+        listOf("оливк", "маслин") to RawProfile(fiber = 3.2f, salt = 2.1f, ca = 88f, fe = 3.3f, mg = 4f, k = 8f, p = 3f, vitE = 1.65f, omega9 = 11.0f),
         listOf("картоф") to RawProfile(fiber = 1.8f, salt = 0.02f, ca = 10f, fe = 0.9f, mg = 23f, k = 568f, p = 58f, vitC = 14f, vitB6 = 0.3f),
         listOf("брокколи") to RawProfile(fiber = 2.6f, salt = 0.08f, ca = 47f, fe = 0.7f, mg = 21f, k = 316f, p = 66f, vitC = 89f, vitB1 = 0.07f, vitB2 = 0.12f, vitB6 = 0.18f, vitE = 0.8f),
         listOf("цветн") to RawProfile(fiber = 2.1f, salt = 0.07f, ca = 22f, fe = 0.4f, mg = 15f, k = 299f, p = 44f, vitC = 48f, vitB6 = 0.18f),
@@ -311,7 +311,7 @@ class ProductParser(private val context: Context) {
         listOf("перец", "паприк") to RawProfile(fiber = 1.7f, salt = 0.01f, ca = 12f, fe = 0.6f, mg = 12f, k = 190f, p = 24f, vitC = 120f, vitB6 = 0.25f),
         listOf("лук", "чеснок") to RawProfile(fiber = 1.7f, salt = 0.01f, ca = 31f, fe = 0.8f, mg = 14f, k = 175f, p = 58f, vitC = 10f),
         listOf("кабач", "баклажан", "тыкв") to RawProfile(fiber = 1.5f, salt = 0.01f, ca = 20f, fe = 0.5f, mg = 15f, k = 230f, p = 25f, vitC = 12f),
-        listOf("авокадо") to RawProfile(fiber = 6.7f, salt = 0.02f, ca = 12f, fe = 0.6f, mg = 29f, k = 485f, p = 52f, vitC = 10f, vitE = 2.1f, vitB6 = 0.26f),
+        listOf("авокадо") to RawProfile(fiber = 6.7f, salt = 0.02f, ca = 12f, fe = 0.6f, mg = 29f, k = 485f, p = 52f, vitC = 10f, vitE = 2.1f, vitB6 = 0.26f, omega9 = 9.8f),
         listOf("лисичк") to RawProfile(fiber = 1.8f, salt = 0.02f, ca = 10f, fe = 1.2f, mg = 14f, k = 450f, p = 115f, vitD = 5.3f, vitB2 = 0.35f),
         listOf("гриб", "шампиньон", "вешенк", "белые") to RawProfile(fiber = 1.5f, salt = 0.02f, ca = 8f, fe = 1.0f, mg = 12f, k = 350f, p = 110f, vitB2 = 0.40f, vitD = 0.5f),
         listOf("творог") to RawProfile(salt = 0.10f, ca = 150f, fe = 0.4f, mg = 23f, k = 112f, p = 215f, vitB2 = 0.27f, vitB12 = 1.0f, iodine = 12f),
@@ -329,13 +329,13 @@ class ProductParser(private val context: Context) {
         listOf("мед", "мёд") to RawProfile(salt = 0.01f, ca = 6f, fe = 0.4f, mg = 2f, k = 52f, vitB2 = 0.04f, vitB6 = 0.02f),
         listOf("масло сливоч", "сливочн") to RawProfile(salt = 0.15f, ca = 24f, p = 30f, vitD = 1.3f, vitE = 1.0f, iodine = 10f, omega3 = 0.35f),
         listOf("льнян", "рыжиков", "рапсов") to RawProfile(vitE = 18f, omega3 = 22.0f),
-        listOf("оливковое масло") to RawProfile(vitE = 14f, omega3 = 0.76f),
-        listOf("масло растит", "подсолнеч", "маргарин") to RawProfile(vitE = 42f, omega3 = 0.10f),
+        listOf("оливковое масло") to RawProfile(vitE = 14f, omega3 = 0.76f, omega9 = 71.0f),
+        listOf("масло растит", "подсолнеч", "маргарин") to RawProfile(vitE = 42f, omega3 = 0.10f, omega9 = 28.0f),
         listOf("какао", "шоколад") to RawProfile(fiber = 7.0f, salt = 0.05f, ca = 80f, fe = 11.0f, mg = 230f, k = 650f, p = 350f, vitB2 = 0.15f),
         listOf("грецк") to RawProfile(fiber = 6.7f, salt = 0.01f, ca = 98f, fe = 2.9f, mg = 158f, k = 441f, p = 346f, vitE = 2.6f, vitB1 = 0.34f, vitB6 = 0.54f, omega3 = 9.0f),
-        listOf("чиа", "семена льна", "льнян") to RawProfile(fiber = 27.0f, salt = 0.02f, ca = 255f, fe = 5.7f, mg = 390f, k = 810f, p = 640f, vitE = 0.5f, vitB1 = 1.6f, omega3 = 22.0f),
-        listOf("кедров") to RawProfile(fiber = 3.7f, salt = 0.01f, ca = 16f, fe = 5.5f, mg = 250f, k = 597f, p = 575f, vitE = 9.3f, vitB1 = 0.36f, iodine = 6f, omega3 = 0.7f),
-        listOf("орех", "миндал", "фундук", "арахис", "семеч", "кешью", "фисташ") to RawProfile(fiber = 8.5f, salt = 0.01f, ca = 110f, fe = 3.5f, mg = 210f, k = 620f, p = 450f, vitE = 15f, vitB1 = 0.45f, iodine = 6f, omega3 = 0.12f),
+        listOf("чиа", "семена льна", "льнян") to RawProfile(fiber = 27.0f, salt = 0.02f, ca = 255f, fe = 5.7f, mg = 390f, k = 810f, p = 640f, vitE = 0.5f, vitB1 = 1.6f, omega3 = 22.0f, omega9 = 18.0f),
+        listOf("кедров") to RawProfile(fiber = 3.7f, salt = 0.01f, ca = 16f, fe = 5.5f, mg = 250f, k = 597f, p = 575f, vitE = 9.3f, vitB1 = 0.36f, iodine = 6f, omega3 = 0.7f, omega9 = 18.8f),
+        listOf("орех", "миндал", "фундук", "арахис", "семеч", "кешью", "фисташ") to RawProfile(fiber = 8.5f, salt = 0.01f, ca = 110f, fe = 3.5f, mg = 210f, k = 620f, p = 450f, vitE = 15f, vitB1 = 0.45f, iodine = 6f, omega3 = 0.12f, omega9 = 32.0f),
         listOf("вода", "бульон") to RawProfile()
     )
 
@@ -421,21 +421,21 @@ class ProductParser(private val context: Context) {
 
         var salt = 0f; var ca = 0f; var fe = 0f; var mg = 0f; var k = 0f; var p = 0f
         var vitC = 0f; var vitD = 0f; var vitB1 = 0f; var vitB2 = 0f; var vitB6 = 0f; var vitB12 = 0f; var vitE = 0f
-        var iodine = 0f; var omega3 = 0f
+        var iodine = 0f; var omega3 = 0f; var omega9 = 0f
 
         for ((prof, w) in weightedIngredients) {
             salt += prof.salt * w; ca += prof.ca * w; fe += prof.fe * w; mg += prof.mg * w
             k += prof.k * w; p += prof.p * w; vitC += prof.vitC * w; vitD += prof.vitD * w
             vitB1 += prof.vitB1 * w; vitB2 += prof.vitB2 * w; vitB6 += prof.vitB6 * w
             vitB12 += prof.vitB12 * w; vitE += prof.vitE * w
-            iodine += prof.iodine * w; omega3 += prof.omega3 * w
+            iodine += prof.iodine * w; omega3 += prof.omega3 * w; omega9 += prof.omega9 * w
         }
 
         fun r1(v: Float) = (v * 10f).roundToInt() / 10f
         fun r2(v: Float) = (v * 100f).roundToInt() / 100f
 
         val out = mutableListOf<NutrientItem>()
-        if (r2(salt) >= 0.05f) out.add(NutrientItem("Соль", r2(salt), "г"))
+        if (r2(salt) >= 0.05f) out.add(NutrientItem("NaCl", r2(salt), "г"))
         if (r1(ca) >= 15f) out.add(NutrientItem("Ca", r1(ca), "мг"))
         if (r1(fe) >= 0.5f) out.add(NutrientItem("Fe", r1(fe), "мг"))
         if (r1(mg) >= 15f) out.add(NutrientItem("Mg", r1(mg), "мг"))
@@ -450,16 +450,18 @@ class ProductParser(private val context: Context) {
         if (r1(vitE) >= 0.5f) out.add(NutrientItem("E", r1(vitE), "мг"))
         if (r1(iodine) >= 3f) out.add(NutrientItem("I", r1(iodine), "мкг"))
         if (r2(omega3) >= 0.05f) out.add(NutrientItem("Омега3", r2(omega3), "г"))
+        if (r1(omega9) >= 0.5f) out.add(NutrientItem("Омега9", r1(omega9), "г"))
         return out
     }
 
     private fun parseNutrientsFromText(text: String): List<NutrientItem> {
         val list = mutableListOf<NutrientItem>()
         val patterns = listOf(
-            Triple("Соль", "Соль[\\s:]*(\\d+[.,]?\\d*)\\s*(г|мг)?", "г"),
+            Triple("NaCl", "Соль[\\s:]*(\\d+[.,]?\\d*)\\s*(г|мг)?", "г"),
             Triple("Na", "Натрий[\\s:]*(\\d+[.,]?\\d*)\\s*(мг|г)?", "мг"),
             Triple("I", "Йод[\\s:]*(\\d+[.,]?\\d*)\\s*(мкг|мг)?", "мкг"),
             Triple("Омега3", "Омега[\\s-]*3[\\s:]*(\\d+[.,]?\\d*)\\s*(г|мг)?", "г"),
+            Triple("Омега9", "Омега[\\s-]*9[\\s:]*(\\d+[.,]?\\d*)\\s*(г|мг)?", "г"),
             Triple("Ca", "Кальций[\\s:]*(\\d+[.,]?\\d*)\\s*(мг|г)?", "мг"),
             Triple("Fe", "Железо[\\s:]*(\\d+[.,]?\\d*)\\s*(мг|мкг)?", "мг"),
             Triple("Mg", "Магний[\\s:]*(\\d+[.,]?\\d*)\\s*(мг|г)?", "мг"),
