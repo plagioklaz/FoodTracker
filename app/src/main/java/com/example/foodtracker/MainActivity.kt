@@ -717,6 +717,10 @@ fun DiaryRowItem(
     }
 }
 
+fun formatCleanWeight(v: Float): String {
+    return if (v % 1f == 0f) v.toInt().toString() else String.format(Locale.US, "%.1f", v).trimEnd('0').trimEnd('.')
+}
+
 @Composable
 fun AddConsumptionDialog(
     product: Product,
@@ -726,10 +730,13 @@ fun AddConsumptionDialog(
     onConfirm: (Float) -> Unit
 ) {
     val initialStr = remember(product.id, product.portionWeightGrams) {
-        product.portionWeightGrams?.let { if (it % 1f == 0f) it.toInt().toString() else it.toString() } ?: "100"
+        product.portionWeightGrams?.let { formatCleanWeight(it) } ?: "100"
     }
     var gramsField by remember(product.id, product.portionWeightGrams) {
         mutableStateOf(TextFieldValue(text = initialStr, selection = TextRange(0, initialStr.length)))
+    }
+    var portionTaps by remember(product.id, product.portionWeightGrams) {
+        mutableIntStateOf(if (product.portionWeightGrams != null && product.portionWeightGrams > 0f) 1 else 0)
     }
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -749,8 +756,15 @@ fun AddConsumptionDialog(
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = gramsField,
-                    onValueChange = { gramsField = it },
-                    label = { Text(if (product.isPieces) "Количество (шт / капли / капсулы)" else "Вес (граммы)") },
+                    onValueChange = {
+                        gramsField = it
+                        val pW = product.portionWeightGrams
+                        val curW = it.text.replace(",", ".").toFloatOrNull() ?: 0f
+                        portionTaps = if (pW != null && pW > 0f && curW > 0f && kotlin.math.abs((curW / pW) - kotlin.math.round(curW / pW)) < 0.02f) {
+                            kotlin.math.round(curW / pW).toInt()
+                        } else 0
+                    },
+                    label = { Text("Вес (граммы)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier
@@ -763,12 +777,31 @@ fun AddConsumptionDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (product.portionWeightGrams != null) {
-                        val pStr = if (product.portionWeightGrams % 1f == 0f) product.portionWeightGrams.toInt().toString() else product.portionWeightGrams.toString()
-                        AssistChip(
-                            onClick = { gramsField = TextFieldValue(pStr, TextRange(0, pStr.length)) },
-                            label = { Text("Порция ($pStr${if (product.isPieces) "шт" else "г"})") }
-                        )
+                    if (product.portionWeightGrams != null && product.portionWeightGrams > 0f) {
+                        val pW = product.portionWeightGrams
+                        val pStr = formatCleanWeight(pW)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            AssistChip(
+                                onClick = {
+                                    val curW = gramsField.text.replace(",", ".").toFloatOrNull() ?: 0f
+                                    val nextW = if (portionTaps == 0) pW else curW + pW
+                                    val nextTaps = if (portionTaps == 0) 1 else portionTaps + 1
+                                    portionTaps = nextTaps
+                                    val nextStr = formatCleanWeight(nextW)
+                                    gramsField = TextFieldValue(nextStr, TextRange(nextStr.length))
+                                },
+                                label = { Text("+ Порция (${pStr}г)") }
+                            )
+                            if (portionTaps > 0) {
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "×$portionTaps",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
                     } else {
                         Spacer(Modifier.width(1.dp))
                     }
@@ -799,12 +832,18 @@ fun EditDiaryEntryDialog(
     onDismiss: () -> Unit,
     onConfirm: (Float) -> Unit
 ) {
-    val initialStr = remember {
-        val v = item.entry.gramsConsumed
-        if (v % 1f == 0f) v.toInt().toString() else v.toString()
-    }
+    val initialStr = remember { formatCleanWeight(item.entry.gramsConsumed) }
     var gramsField by remember {
         mutableStateOf(TextFieldValue(text = initialStr, selection = TextRange(0, initialStr.length)))
+    }
+    var portionTaps by remember {
+        val pW = item.product.portionWeightGrams
+        val curW = item.entry.gramsConsumed
+        mutableIntStateOf(
+            if (pW != null && pW > 0f && curW > 0f && kotlin.math.abs((curW / pW) - kotlin.math.round(curW / pW)) < 0.02f) {
+                kotlin.math.round(curW / pW).toInt()
+            } else 0
+        )
     }
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -817,28 +856,54 @@ fun EditDiaryEntryDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Изменить количество", fontSize = 18.sp) },
+        title = { Text("Изменить вес в рационе", fontSize = 18.sp) },
         text = {
             Column {
                 Text(item.product.name, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = gramsField,
-                    onValueChange = { gramsField = it },
-                    label = { Text(if (item.product.isPieces) "Принято (шт / капли / капсулы)" else "Съедено (граммы)") },
+                    onValueChange = {
+                        gramsField = it
+                        val pW = item.product.portionWeightGrams
+                        val curW = it.text.replace(",", ".").toFloatOrNull() ?: 0f
+                        portionTaps = if (pW != null && pW > 0f && curW > 0f && kotlin.math.abs((curW / pW) - kotlin.math.round(curW / pW)) < 0.02f) {
+                            kotlin.math.round(curW / pW).toInt()
+                        } else 0
+                    },
+                    label = { Text("Съедено (граммы)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(focusRequester)
                 )
-                if (item.product.portionWeightGrams != null) {
-                    val pStr = if (item.product.portionWeightGrams % 1f == 0f) item.product.portionWeightGrams.toInt().toString() else item.product.portionWeightGrams.toString()
+                if (item.product.portionWeightGrams != null && item.product.portionWeightGrams > 0f) {
+                    val pW = item.product.portionWeightGrams
+                    val pStr = formatCleanWeight(pW)
                     Spacer(Modifier.height(6.dp))
-                    AssistChip(
-                        onClick = { gramsField = TextFieldValue(pStr, TextRange(0, pStr.length)) },
-                        label = { Text("1 порция ($pStr${if (item.product.isPieces) "шт" else "г"})") }
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        AssistChip(
+                            onClick = {
+                                val curW = gramsField.text.replace(",", ".").toFloatOrNull() ?: 0f
+                                val nextW = if (portionTaps == 0) pW else curW + pW
+                                val nextTaps = if (portionTaps == 0) 1 else portionTaps + 1
+                                portionTaps = nextTaps
+                                val nextStr = formatCleanWeight(nextW)
+                                gramsField = TextFieldValue(nextStr, TextRange(nextStr.length))
+                            },
+                            label = { Text("+ Порция (${pStr}г)") }
+                        )
+                        if (portionTaps > 0) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "×$portionTaps",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
                 }
             }
         },
