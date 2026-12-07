@@ -613,13 +613,13 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                     if (info.topSources.isNotEmpty()) {
                         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                         Text(
-                            text = "Топ-3 источника за день:",
+                            text = if (bioActive) "Топ-3 источника (усвоено / съедено):" else "Топ-3 источника за день:",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                         info.topSources.forEachIndexed { idx, src ->
-                            val srcValStr = if (bioActive && kotlin.math.abs(src.absorbedAmount - src.rawAmount) > 0.05f) {
-                                String.format(Locale.US, "%.1f %s (в еде: %.1f)", src.absorbedAmount, info.unit, src.rawAmount)
+                            val srcValStr = if (bioActive) {
+                                String.format(Locale.US, "%.1f / %.1f %s", src.absorbedAmount, src.rawAmount, info.unit)
                             } else {
                                 String.format(Locale.US, "%.1f %s", src.rawAmount, info.unit)
                             }
