@@ -1745,18 +1745,7 @@ fun ProductEditorDialog(
 
                 OutlinedTextField(
                     value = name,
-                    onValueChange = { newName ->
-                        name = newName
-                        if (product == null && newName.trim().length >= 3) {
-                            val autoNutr = parser.calculateRecipeNutrients(newName)
-                            if (autoNutr.isNotEmpty()) {
-                                nutrientsList.clear()
-                                nutrientsList.addAll(autoNutr)
-                            }
-                            val autoFib = parser.calculateRecipeFiber(newName)
-                            if (autoFib > 0f) fiber100 = autoFib.toString()
-                        }
-                    },
+                    onValueChange = { name = it },
                     label = { Text("Название продукта") },
                     modifier = Modifier.fillMaxWidth(),
                     maxLines = 2
