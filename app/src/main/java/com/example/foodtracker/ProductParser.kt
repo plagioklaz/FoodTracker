@@ -325,7 +325,7 @@ class ProductParser(private val context: Context) {
         listOf("говядин", "говяж", "телятин", "баранин", "вырезка говяж", "гуляш") to RawProfile(salt = 0.17f, ca = 12f, fe = 2.8f, mg = 22f, k = 315f, p = 195f, vitB1 = 0.07f, vitB2 = 0.18f, vitB6 = 0.38f, vitB12 = 2.60f, omega3 = 0.06f),
         listOf("фарш", "мяс", "котлет", "пельмен", "колбас", "сосиск", "ветчин", "бекон") to RawProfile(salt = 1.40f, ca = 15f, fe = 1.9f, mg = 21f, k = 270f, p = 185f, vitB1 = 0.25f, vitB2 = 0.18f, vitB6 = 0.32f, vitB12 = 1.30f, omega3 = 0.05f),
         listOf("печень трески") to RawProfile(salt = 0.80f, ca = 12f, fe = 1.9f, mg = 15f, k = 110f, p = 180f, vitD = 100f, vitB12 = 15f, vitE = 8.8f, iodine = 370f, omega3 = 16.5f),
-        listOf("куриная печен", "печень курин", "печень цыпл", "печенка курин", "печень индейк") to RawProfile(salt = 0.22f, ca = 8f, fe = 11.6f, mg = 19f, k = 230f, p = 297f, vitC = 18f, vitA = 3300f, vitE = 0.7f, vitB1 = 0.31f, vitB2 = 1.78f, vitB6 = 0.85f, vitB12 = 16.6f, vitD = 0.5f, iodine = 9f, omega3 = 0.18f),
+        listOf("печень курин", "печень кур", "печень цыпл", "печенка курин", "печень бройлер", "печень индейк", "печень птиц") to RawProfile(salt = 0.19f, ca = 8f, fe = 9.0f, mg = 20f, k = 230f, p = 295f, vitC = 18f, vitA = 3300f, vitE = 0.7f, vitB1 = 0.31f, vitB2 = 1.78f, vitB6 = 0.85f, vitB12 = 16.6f, vitD = 0.5f, iodine = 9f, omega3 = 0.18f),
         listOf("свиная печен", "печень свин", "печенка свин") to RawProfile(salt = 0.28f, ca = 9f, fe = 20.2f, mg = 21f, k = 270f, p = 362f, vitC = 21f, vitA = 12000f, vitE = 0.5f, vitB1 = 0.30f, vitB2 = 2.18f, vitB6 = 0.57f, vitB12 = 26.0f, vitD = 0.8f, iodine = 10f, omega3 = 0.12f),
         listOf("говяжья печен", "печень говяж", "телячья печен", "печень теляч", "печен", "субпродукт") to RawProfile(salt = 0.25f, ca = 9f, fe = 6.9f, mg = 18f, k = 277f, p = 314f, vitC = 33f, vitA = 8200f, vitE = 1.0f, vitB1 = 0.30f, vitB2 = 2.19f, vitB6 = 0.70f, vitB12 = 60.0f, vitD = 1.2f, iodine = 11f, omega3 = 0.15f),
         listOf("лосос", "семг", "форел", "скумбр", "сельд", "сардин", "горбуш", "кет", "нерк") to RawProfile(salt = 0.20f, ca = 25f, fe = 0.8f, mg = 30f, k = 360f, p = 240f, vitD = 14.5f, vitB6 = 0.55f, vitB12 = 4.2f, iodine = 60f, omega3 = 2.1f),
@@ -379,11 +379,13 @@ class ProductParser(private val context: Context) {
     }
 
     private fun matchesIngredientKey(lowerText: String, key: String): Boolean {
-        val parts = key.trim().split(" ").filter { it.isNotBlank() }
+        val normText = lowerText.replace('ё', 'е')
+        val normKey = key.replace('ё', 'е')
+        val parts = normKey.trim().split(" ").filter { it.isNotBlank() }
         return if (parts.size <= 1) {
-            lowerText.contains(key)
+            normText.contains(normKey)
         } else {
-            parts.all { lowerText.contains(it) }
+            parts.all { normText.contains(it) }
         }
     }
 
@@ -408,16 +410,16 @@ class ProductParser(private val context: Context) {
         }
 
         if (weightedIngredients.isEmpty()) {
-            getClassicRecipeWeights(name)?.forEach { (ingKey, share) ->
-                val prof = rawIngredientsDb.firstOrNull { (keys, _) -> keys.any { k -> ingKey.contains(k) || k.contains(ingKey) } }?.second
-                if (prof != null) weightedIngredients.add(prof to share)
+            val lower = name.lowercase()
+            rawIngredientsDb.firstOrNull { (keys, _) -> keys.any { k -> matchesIngredientKey(lower, k) } }?.second?.let {
+                weightedIngredients.add(it to 1.0f)
             }
         }
 
         if (weightedIngredients.isEmpty()) {
-            val lower = name.lowercase()
-            rawIngredientsDb.firstOrNull { (keys, _) -> keys.any { k -> matchesIngredientKey(lower, k) } }?.second?.let {
-                weightedIngredients.add(it to 1.0f)
+            getClassicRecipeWeights(name)?.forEach { (ingKey, share) ->
+                val prof = rawIngredientsDb.firstOrNull { (keys, _) -> keys.any { k -> matchesIngredientKey(ingKey, k) || matchesIngredientKey(k, ingKey) } }?.second
+                if (prof != null) weightedIngredients.add(prof to share)
             }
         }
         return weightedIngredients
