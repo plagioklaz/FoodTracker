@@ -264,7 +264,7 @@ class ProductParser(private val context: Context) {
     }
     private data class RawProfile(
         val fiber: Float = 0f, val salt: Float = 0f, val ca: Float = 0f, val fe: Float = 0f, val mg: Float = 0f,
-        val k: Float = 0f, val p: Float = 0f, val vitC: Float = 0f, val vitD: Float = 0f,
+        val k: Float = 0f, val p: Float = 0f, val vitC: Float = 0f, val vitA: Float = 0f, val vitD: Float = 0f,
         val vitB1: Float = 0f, val vitB2: Float = 0f, val vitB6: Float = 0f, val vitB12: Float = 0f, val vitE: Float = 0f,
         val iodine: Float = 0f, val omega3: Float = 0f, val omega9: Float = 0f
     )
@@ -324,8 +324,10 @@ class ProductParser(private val context: Context) {
         listOf("свинин", "свин", "корейк", "карбонад", "шея свин", "вырезка свин", "эскалоп") to RawProfile(salt = 0.16f, ca = 10f, fe = 1.3f, mg = 26f, k = 370f, p = 220f, vitB1 = 0.85f, vitB2 = 0.25f, vitB6 = 0.46f, vitB12 = 0.70f, omega3 = 0.05f),
         listOf("говядин", "говяж", "телятин", "баранин", "вырезка говяж", "гуляш") to RawProfile(salt = 0.17f, ca = 12f, fe = 2.8f, mg = 22f, k = 315f, p = 195f, vitB1 = 0.07f, vitB2 = 0.18f, vitB6 = 0.38f, vitB12 = 2.60f, omega3 = 0.06f),
         listOf("фарш", "мяс", "котлет", "пельмен", "колбас", "сосиск", "ветчин", "бекон") to RawProfile(salt = 1.40f, ca = 15f, fe = 1.9f, mg = 21f, k = 270f, p = 185f, vitB1 = 0.25f, vitB2 = 0.18f, vitB6 = 0.32f, vitB12 = 1.30f, omega3 = 0.05f),
-        listOf("печен") to RawProfile(salt = 0.18f, ca = 9f, fe = 7.5f, mg = 18f, k = 275f, p = 315f, vitD = 2.2f, vitB2 = 2.2f, vitB6 = 0.7f, vitB12 = 45f, iodine = 18f, omega3 = 0.25f),
         listOf("печень трески") to RawProfile(salt = 0.80f, ca = 12f, fe = 1.9f, mg = 15f, k = 110f, p = 180f, vitD = 100f, vitB12 = 15f, vitE = 8.8f, iodine = 370f, omega3 = 16.5f),
+        listOf("куриная печен", "печень курин", "печень цыпл", "печенка курин", "печень индейк") to RawProfile(salt = 0.22f, ca = 8f, fe = 11.6f, mg = 19f, k = 230f, p = 297f, vitC = 18f, vitA = 3300f, vitE = 0.7f, vitB1 = 0.31f, vitB2 = 1.78f, vitB6 = 0.85f, vitB12 = 16.6f, vitD = 0.5f, iodine = 9f, omega3 = 0.18f),
+        listOf("свиная печен", "печень свин", "печенка свин") to RawProfile(salt = 0.28f, ca = 9f, fe = 20.2f, mg = 21f, k = 270f, p = 362f, vitC = 21f, vitA = 12000f, vitE = 0.5f, vitB1 = 0.30f, vitB2 = 2.18f, vitB6 = 0.57f, vitB12 = 26.0f, vitD = 0.8f, iodine = 10f, omega3 = 0.12f),
+        listOf("говяжья печен", "печень говяж", "телячья печен", "печень теляч", "печен", "субпродукт") to RawProfile(salt = 0.25f, ca = 9f, fe = 6.9f, mg = 18f, k = 277f, p = 314f, vitC = 33f, vitA = 8200f, vitE = 1.0f, vitB1 = 0.30f, vitB2 = 2.19f, vitB6 = 0.70f, vitB12 = 60.0f, vitD = 1.2f, iodine = 11f, omega3 = 0.15f),
         listOf("лосос", "семг", "форел", "скумбр", "сельд", "сардин", "горбуш", "кет", "нерк") to RawProfile(salt = 0.20f, ca = 25f, fe = 0.8f, mg = 30f, k = 360f, p = 240f, vitD = 14.5f, vitB6 = 0.55f, vitB12 = 4.2f, iodine = 60f, omega3 = 2.1f),
         listOf("треск", "минтай", "хек", "пикш", "наваг", "камбал", "палтус", "тунец", "рыб") to RawProfile(salt = 0.20f, ca = 25f, fe = 0.7f, mg = 28f, k = 320f, p = 210f, vitD = 2.5f, vitB6 = 0.35f, vitB12 = 2.2f, iodine = 135f, omega3 = 0.45f),
         listOf("креветк", "кальмар", "мидии", "гребешок", "краб", "морепродукт") to RawProfile(salt = 0.40f, ca = 65f, fe = 1.8f, mg = 45f, k = 260f, p = 220f, vitD = 1.2f, vitB12 = 2.5f, iodine = 110f, omega3 = 0.40f),
@@ -424,12 +426,12 @@ class ProductParser(private val context: Context) {
         if (weightedIngredients.isEmpty()) return emptyList()
 
         var salt = 0f; var ca = 0f; var fe = 0f; var mg = 0f; var k = 0f; var p = 0f
-        var vitC = 0f; var vitD = 0f; var vitB1 = 0f; var vitB2 = 0f; var vitB6 = 0f; var vitB12 = 0f; var vitE = 0f
+        var vitC = 0f; var vitA = 0f; var vitD = 0f; var vitB1 = 0f; var vitB2 = 0f; var vitB6 = 0f; var vitB12 = 0f; var vitE = 0f
         var iodine = 0f; var omega3 = 0f; var omega9 = 0f
 
         for ((prof, w) in weightedIngredients) {
             salt += prof.salt * w; ca += prof.ca * w; fe += prof.fe * w; mg += prof.mg * w
-            k += prof.k * w; p += prof.p * w; vitC += prof.vitC * w; vitD += prof.vitD * w
+            k += prof.k * w; p += prof.p * w; vitC += prof.vitC * w; vitA += prof.vitA * w; vitD += prof.vitD * w
             vitB1 += prof.vitB1 * w; vitB2 += prof.vitB2 * w; vitB6 += prof.vitB6 * w
             vitB12 += prof.vitB12 * w; vitE += prof.vitE * w
             iodine += prof.iodine * w; omega3 += prof.omega3 * w; omega9 += prof.omega9 * w
