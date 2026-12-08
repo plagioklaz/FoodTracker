@@ -170,8 +170,8 @@ class ProductParser(private val context: Context) {
         val stopWords = listOf("адрес", "производств", "изготовител", "условия", "хранен", "пищевая", "энергетическая", "состав", "годен", "дата", "масса", "россия", "республика", "шоссе", "улица")
         val guessedTitle = lines.firstOrNull { line ->
             val l = line.lowercase()
-            stopWords.none { l.contains(it) } &&
-            (line.contains("«") || line.contains("\"") || foodKeywords.any { l.contains(it) }) &&
+            stopWords.none { matchesIngredientKey(l, it) } &&
+            (line.contains("«") || line.contains("\"") || foodKeywords.any { matchesIngredientKey(l, it) }) &&
             line.count { it.isLetter() } >= 5
         } ?: ""
 
@@ -378,6 +378,15 @@ class ProductParser(private val context: Context) {
         }
     }
 
+    private fun matchesIngredientKey(lowerText: String, key: String): Boolean {
+        val parts = key.trim().split(" ").filter { it.isNotBlank() }
+        return if (parts.size <= 1) {
+            lowerText.contains(key)
+        } else {
+            parts.all { lowerText.contains(it) }
+        }
+    }
+
     private fun resolveWeightedIngredients(name: String, compositionText: String = ""): List<Pair<RawProfile, Float>> {
         val weightedIngredients = mutableListOf<Pair<RawProfile, Float>>()
 
@@ -407,7 +416,7 @@ class ProductParser(private val context: Context) {
 
         if (weightedIngredients.isEmpty()) {
             val lower = name.lowercase()
-            rawIngredientsDb.firstOrNull { (keys, _) -> keys.any { k -> lower.contains(k) } }?.second?.let {
+            rawIngredientsDb.firstOrNull { (keys, _) -> keys.any { k -> matchesIngredientKey(lower, k) } }?.second?.let {
                 weightedIngredients.add(it to 1.0f)
             }
         }
