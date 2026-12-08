@@ -348,6 +348,24 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         return Triple(animalProtShare, animalFatShare, sugarSplit)
     }
 
+    private fun getEffectiveNormFactor(nutrientSymbol: String): Float {
+        // Коэффициент перевода официальной валовой нормы ("съедено") в реальную физиологическую потребность ("усвоено")
+        return when (nutrientSymbol) {
+            "Fe" -> 0.11f      // 14 мг валовых -> ~1.5 мг чистого усвоенного железа
+            "Ca" -> 0.35f      // 1000 мг -> ~350 мг усвоенного кальция
+            "Mg" -> 0.40f      // 400 мг -> ~160 мг усвоенного магния
+            "Zn" -> 0.30f      // 12 мг -> ~3.6 мг усвоенного цинка
+            "B12" -> 0.50f     // 3 мкг -> ~1.5 мкг усвоенного B12
+            "P" -> 0.65f       // 800 мг -> ~520 мг усвоенного фосфора
+            "A" -> 0.75f
+            "D", "E", "C" -> 0.80f
+            "B1", "B2", "B6" -> 0.75f
+            "K", "I", "Омега3" -> 0.90f
+            "Na", "NaCl", "Омега9" -> 0.95f
+            else -> 0.80f
+        }
+    }
+
     private fun getTrueAbsorptionFactor(
         product: Product,
         nutrientSymbol: String,
@@ -580,6 +598,9 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
             val targetUnit = matchedNormObj?.unit?.trim()?.ifBlank { fallbackUnit } ?: fallbackUnit
             val convertedAbsorbed = fromGramsToUnit(absorbedGrams, targetUnit)
             val convertedRaw = fromGramsToUnit(rawGrams, targetUnit)
+            val effectiveDailyNorm = matchedNormObj?.dailyNorm?.let { rawNorm ->
+                if (useBio) rawNorm * getEffectiveNormFactor(sym) else rawNorm
+            }
 
             val top3 = sourceGramsMap[sym]?.values
                 ?.map { (pName, absG, rawG) ->
@@ -593,7 +614,7 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
                 ?.sortedByDescending { if (useBio) it.absorbedAmount else it.rawAmount }
                 ?.take(3) ?: emptyList()
 
-            DailyNutrientTotal(sym, convertedAbsorbed, convertedRaw, matchedNormObj?.dailyNorm, targetUnit, top3)
+            DailyNutrientTotal(sym, convertedAbsorbed, convertedRaw, effectiveDailyNorm, targetUnit, top3)
         }.sortedWith(compareBy({ getNutrientCategoryRank(it.name) }, { it.name.lowercase() }))
 
         val topP = protSources.values.sortedByDescending { it.second }.take(3).map { MacroSourceEntry(it.first, it.second) }
