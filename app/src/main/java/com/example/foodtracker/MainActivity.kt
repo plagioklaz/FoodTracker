@@ -518,8 +518,8 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                                             val progress = if (hasNorm) (n.totalAmount / n.dailyNorm!!).coerceIn(0f, 1f) else 0f
                                             val reached = hasNorm && n.totalAmount >= n.dailyNorm!!
                                             val textColor = when {
-                                                isLimitNutrient && reached -> Color(0xFFB71C1C)
-                                                !isLimitNutrient && reached -> Color(0xFF1B5E20)
+                                                isLimitNutrient && reached -> Color(0xFF8E0000)
+                                                !isLimitNutrient && reached -> Color(0xFF0D3B12)
                                                 else -> MaterialTheme.colorScheme.onSurface
                                             }
 
@@ -531,7 +531,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                                                 } else {
                                                     lerp(Color(0xFFFFA726), endColor, (progress - 0.5f) * 2f)
                                                 }
-                                                gradColor.copy(alpha = 0.36f)
+                                                gradColor.copy(alpha = 0.28f)
                                             } else {
                                                 Color.Transparent
                                             }
@@ -971,6 +971,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
 
     if (isCreatingNewProduct || editingProduct != null) {
         ProductEditorDialog(
+            vm = vm,
             product = editingProduct,
             allProducts = products,
             prefilledData = prefilledData,
@@ -1197,8 +1198,9 @@ fun DiaryRowItem(
                     } else {
                         String.format(
                             Locale.US,
-                            "%.0fг • %.0f ккал (Б:%.1f Ж:%.1f У:%.1f)",
+                            "%.0f%s • %.0f ккал (Б:%.1f Ж:%.1f У:%.1f)",
                             item.entry.gramsConsumed,
+                            if (item.product.isPieces) " шт." else "г",
                             kcal,
                             item.product.proteinPer100 * ratio,
                             item.product.fatPer100 * ratio,
@@ -1266,7 +1268,7 @@ fun AddConsumptionDialog(
                             kotlin.math.round(curW / pW).toInt()
                         } else 0
                     },
-                    label = { Text("Вес (граммы)") },
+                    label = { Text(if (product.isPieces) "Количество (шт. / капсул / капель)" else "Вес (граммы)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier
@@ -1292,7 +1294,7 @@ fun AddConsumptionDialog(
                                     val nextStr = formatCleanWeight(nextW)
                                     gramsField = TextFieldValue(nextStr, TextRange(nextStr.length))
                                 },
-                                label = { Text("+ Порция (${pStr}г)") }
+                                label = { Text("+ Порция ($pStr${if (product.isPieces) " шт." else "г"})") }
                             )
                             if (portionTaps > 0) {
                                 Spacer(Modifier.width(6.dp))
@@ -1373,7 +1375,7 @@ fun EditDiaryEntryDialog(
                             kotlin.math.round(curW / pW).toInt()
                         } else 0
                     },
-                    label = { Text("Съедено (граммы)") },
+                    label = { Text(if (item.product.isPieces) "Принято (шт. / капсул / капель)" else "Съедено (граммы)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier
@@ -1394,7 +1396,7 @@ fun EditDiaryEntryDialog(
                                 val nextStr = formatCleanWeight(nextW)
                                 gramsField = TextFieldValue(nextStr, TextRange(nextStr.length))
                             },
-                            label = { Text("+ Порция (${pStr}г)") }
+                            label = { Text("+ Порция ($pStr${if (item.product.isPieces) " шт." else "г"})") }
                         )
                         if (portionTaps > 0) {
                             Spacer(Modifier.width(6.dp))
@@ -1422,6 +1424,7 @@ fun EditDiaryEntryDialog(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProductEditorDialog(
+    vm: FoodViewModel? = null,
     product: Product?,
     allProducts: List<Product> = emptyList(),
     prefilledData: ParsedProductData? = null,
@@ -1441,6 +1444,16 @@ fun ProductEditorDialog(
     var carbs100 by remember { mutableStateOf(prefilledData?.carbs?.toString() ?: product?.carbsPer100?.toString() ?: "") }
     var fiber100 by remember { mutableStateOf(prefilledData?.fiber?.toString() ?: product?.fiberPer100?.takeIf { it > 0f }?.toString() ?: "") }
     var portionGrams by remember { mutableStateOf(prefilledData?.weightGrams?.toString() ?: product?.portionWeightGrams?.toString() ?: "") }
+    var isSupplementPieces by remember { mutableStateOf(product?.isPieces ?: false) }
+    var labelServingCountText by remember {
+        mutableStateOf(
+            try {
+                if (product?.recipeJson?.contains("labelServingCount") == true) {
+                    formatCleanWeight(org.json.JSONObject(product.recipeJson).optDouble("labelServingCount", 1.0).toFloat())
+                } else "1"
+            } catch (_: Exception) { "1" }
+        )
+    }
     var selectedChemFormId by remember {
         mutableStateOf(
             try {
@@ -1455,7 +1468,17 @@ fun ProductEditorDialog(
     val nutrientsList = remember {
         mutableStateListOf<NutrientItem>().apply {
             if (prefilledData != null) addAll(prefilledData.nutrients)
-            else if (product != null) addAll(product.getNutrientsList())
+            else if (product != null) {
+                val rawList = product.getNutrientsList()
+                if (product.isPieces) {
+                    val srvCnt = try {
+                        org.json.JSONObject(product.recipeJson).optDouble("labelServingCount", 1.0).toFloat().coerceAtLeast(1f)
+                    } catch (_: Exception) { 1f }
+                    addAll(rawList.map { it.copy(amountPer100 = (kotlin.math.round((it.amountPer100 / 100f * srvCnt) * 100f) / 100f)) })
+                } else {
+                    addAll(rawList)
+                }
+            }
         }
     }
 
@@ -1894,11 +1917,51 @@ fun ProductEditorDialog(
                     OutlinedTextField(
                         value = portionGrams,
                         onValueChange = { portionGrams = it },
-                        label = { Text("Порция (г)", fontSize = 12.sp) },
+                        label = { Text(if (isSupplementPieces) "Моя порция (шт.)" else "Порция (г)", fontSize = 12.sp) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (isSupplementPieces) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+                ) {
+                    Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("БАД (капсулы / таблетки / капли)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    if (isSupplementPieces) "Активные вещества ниже вводятся НА 1 ПОРЦИЮ с этикетки, а порция задаётся в шт."
+                                    else "Обычный продукт: нутриенты и порция задаются на 100 г",
+                                    fontSize = 10.sp,
+                                    color = Color.DarkGray,
+                                    lineHeight = 13.sp
+                                )
+                            }
+                            Switch(
+                                checked = isSupplementPieces,
+                                onCheckedChange = { isSupplementPieces = it }
+                            )
+                        }
+
+                        if (isSupplementPieces) {
+                            OutlinedTextField(
+                                value = labelServingCountText,
+                                onValueChange = { labelServingCountText = it },
+                                label = { Text("Порция с этикетки (шт. / капсул / капель)", fontSize = 11.sp) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
                 }
 
                 val currentForm = SUPPLEMENT_CHEM_FORMS.firstOrNull { it.id == selectedChemFormId } ?: SUPPLEMENT_CHEM_FORMS.first()
@@ -2038,7 +2101,12 @@ fun ProductEditorDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text("Нутриенты:", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        val srvLbl = labelServingCountText.replace(",", ".").toFloatOrNull()?.takeIf { it > 0f }?.let { formatCleanWeight(it) } ?: "1"
+                        Text(
+                            text = if (isSupplementPieces) "Активные вещества (в $srvLbl шт. с этикетки):" else "Нутриенты (на 100 г):",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                         Text("1 г = 1 000 мг = 1 000 000 мкг", fontSize = 10.sp, color = Color.Gray)
                     }
                     Row {
@@ -2185,6 +2253,70 @@ fun ProductEditorDialog(
                         }
                     }
                 }
+                if (isSupplementPieces && vm != null && nutrientsList.isNotEmpty()) {
+                    val userNorms by vm.nutrientNorms.collectAsState()
+                    val dispMode by vm.nutrientDisplayMode.collectAsState()
+                    val srvCnt = (labelServingCountText.replace(",", ".").toFloatOrNull() ?: 1f).coerceAtLeast(1f)
+                    val firstActive = nutrientsList.firstOrNull { it.name.isNotBlank() && it.amountPer100 > 0f }
+                    if (firstActive != null) {
+                        val sym = normalizeNutrientNameClient(firstActive.name)
+                        val perPieceRaw = firstActive.amountPer100 / srvCnt
+                        val formFactor = if (currentForm.targetSymbol == sym || currentForm.targetSymbol == "ALL") {
+                            if (currentForm.id == "elemental_direct") 1.0f else (currentForm.elementalShare * currentForm.absorptionRate).toFloat()
+                        } else 1.0f
+                        val useBio = dispMode == 1 || dispMode == 2
+                        val perPieceEffective = if (useBio) perPieceRaw * formFactor else perPieceRaw
+
+                        val normObj = userNorms.firstOrNull { normalizeNutrientNameClient(it.name).equals(sym, ignoreCase = true) }
+                        if (normObj != null && normObj.dailyNorm > 0f && perPieceEffective > 0f) {
+                            fun uFactor(u: String) = when (u.trim().lowercase()) {
+                                "г", "g", "гр" -> 1.0f
+                                "мг", "mg" -> 0.001f
+                                "мкг", "mcg", "ug" -> 0.000001f
+                                else -> 1.0f
+                            }
+                            val normInItemUnit = normObj.dailyNorm * (uFactor(normObj.unit) / uFactor(firstActive.unit))
+                            val recommendedPieces = kotlin.math.ceil(normInItemUnit / perPieceEffective).toInt().coerceAtLeast(1)
+
+                            Spacer(Modifier.height(8.dp))
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFFE8F5E9),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = "Расчёт дозы под вашу норму ($sym):",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF1B5E20)
+                                    )
+                                    Text(
+                                        text = String.format(
+                                            Locale.US,
+                                            "В 1 шт.: %.2f %s${if (useBio && formFactor < 0.99f) " (усв. %.2f)" else ""} • Ваша норма: %.1f %s",
+                                            perPieceRaw, firstActive.unit, perPieceEffective, normInItemUnit, firstActive.unit
+                                        ),
+                                        fontSize = 11.sp,
+                                        color = Color(0xFF2E7D32)
+                                    )
+                                    FilledTonalButton(
+                                        onClick = { portionGrams = recommendedPieces.toString() },
+                                        modifier = Modifier.fillMaxWidth().height(34.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = "Установить порцию: $recommendedPieces шт. (закроет 100% нормы)",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Spacer(Modifier.height(8.dp))
 
                 Row(
@@ -2196,6 +2328,23 @@ fun ProductEditorDialog(
                     Spacer(Modifier.width(8.dp))
                     Button(onClick = {
                         if (name.isNotBlank()) {
+                            val srvCnt = (labelServingCountText.replace(",", ".").toFloatOrNull() ?: 1f).coerceAtLeast(1f)
+                            val finalNutrients = nutrientsList.map { nItem ->
+                                val normSym = normalizeNutrientNameClient(nItem.name)
+                                val scaledAmt = if (isSupplementPieces) (nItem.amountPer100 / srvCnt) * 100f else nItem.amountPer100
+                                nItem.copy(name = normSym, amountPer100 = scaledAmt)
+                            }
+
+                            val baseJsonStr = Product.recipeToJson(cookedWeightText.replace(",", ".").toFloatOrNull(), recipeItems)
+                            val metaObj = if (baseJsonStr.isNotBlank()) org.json.JSONObject(baseJsonStr) else org.json.JSONObject()
+                            if (selectedChemFormId != "elemental_direct") {
+                                metaObj.put("chemFormId", selectedChemFormId)
+                            }
+                            if (isSupplementPieces) {
+                                metaObj.put("labelServingCount", srvCnt.toDouble())
+                            }
+                            val finalRecipeJson = if (metaObj.length() > 0) metaObj.toString() else ""
+
                             onSave(
                                 Product(
                                     id = product?.id ?: 0,
@@ -2204,18 +2353,12 @@ fun ProductEditorDialog(
                                     proteinPer100 = prot100.replace(",", ".").toFloatOrNull() ?: 0f,
                                     fatPer100 = fat100.replace(",", ".").toFloatOrNull() ?: 0f,
                                     carbsPer100 = carbs100.replace(",", ".").toFloatOrNull() ?: 0f,
-                            fiberPer100 = fiber100.replace(",", ".").toFloatOrNull() ?: 0f,
+                                    fiberPer100 = fiber100.replace(",", ".").toFloatOrNull() ?: 0f,
                                     portionWeightGrams = portionGrams.replace(",", ".").toFloatOrNull(),
                                     photoPath = photoPath,
-                                    extraNutrients = Product.nutrientsToJson(nutrientsList.map { it.copy(name = normalizeNutrientNameClient(it.name)) }),
-                                    recipeJson = if (selectedChemFormId != "elemental_direct") {
-                                        val baseJsonStr = Product.recipeToJson(cookedWeightText.replace(",", ".").toFloatOrNull(), recipeItems)
-                                        val obj = if (baseJsonStr.isNotBlank()) org.json.JSONObject(baseJsonStr) else org.json.JSONObject()
-                                        obj.put("chemFormId", selectedChemFormId).toString()
-                                    } else {
-                                        Product.recipeToJson(cookedWeightText.replace(",", ".").toFloatOrNull(), recipeItems)
-                                    },
-                                    isPieces = false,
+                                    extraNutrients = Product.nutrientsToJson(finalNutrients),
+                                    recipeJson = finalRecipeJson,
+                                    isPieces = isSupplementPieces,
                                     usageCount = product?.usageCount ?: 0,
                                     createdAt = product?.createdAt ?: System.currentTimeMillis()
                                 )
