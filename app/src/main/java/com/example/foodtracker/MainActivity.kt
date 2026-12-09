@@ -96,7 +96,8 @@ val NUTRIENT_PRESETS = listOf(
     Triple("D", "Витамин D", "мкг"),
     Triple("E", "Витамин E", "мг"),
     Triple("Омега3", "Омега-3 (ЭПК+ДГК)", "г"),
-    Triple("Омега9", "Омега-9", "г"),
+    Triple("Омега6", "Омега-6 (Линолевая)", "г"),
+    Triple("Омега9", "Омега-9 (Олеиновая)", "г"),
     Triple("NaCl", "Соль поваренная", "г")
 )
 
@@ -115,7 +116,11 @@ fun normalizeNutrientNameClient(raw: String): String {
         l == "цинк" || l == "zn" -> return "Zn"
         l == "соль" || l == "nacl" -> return "NaCl"
         l == "йод" || l == "i" || l == "й" -> return "I"
-        l.startsWith("омега") || l.startsWith("omega") -> return if (l.contains("9")) "Омега9" else "Омега3"
+        l.startsWith("омега") || l.startsWith("omega") -> return when {
+            l.contains("6") -> "Омега6"
+            l.contains("9") -> "Омега9"
+            else -> "Омега3"
+        }
     }
     val homoglyphs = mapOf(
         'А' to 'A', 'а' to 'A', 'В' to 'B', 'в' to 'B', 'С' to 'C', 'с' to 'C',
@@ -217,6 +222,50 @@ fun formatAgeYearsRu(age: Int): String {
         else -> "лет"
     }
     return "$age $word"
+}
+
+fun getNutrientHumanTitle(symbol: String): String {
+    val s = symbol.trim()
+    return when (s.uppercase()) {
+        "A" -> "Витамин A (Ретинол)"
+        "B1" -> "Витамин B1 (Тиамин)"
+        "B2" -> "Витамин B2 (Рибофлавин)"
+        "B3", "PP" -> "Витамин B3 / PP (Ниацин)"
+        "B5" -> "Витамин B5 (Пантотеновая кислота)"
+        "B6" -> "Витамин B6 (Пиридоксин)"
+        "B7" -> "Витамин B7 (Биотин)"
+        "B9" -> "Витамин B9 (Фолиевая кислота)"
+        "B12" -> "Витамин B12 (Кобаламин)"
+        "C" -> "Витамин C (Аскорбиновая кислота)"
+        "D", "D3" -> "Витамин D (Кальциферол)"
+        "E" -> "Витамин E (Токоферол)"
+        "K1" -> "Витамин K1 (Филлохинон)"
+        "ОМЕГА3", "OMEGA3" -> "Омега-3 (ЭПК+ДГК)"
+        "ОМЕГА6", "OMEGA6" -> "Омега-6 (Линолевая)"
+        "ОМЕГА9", "OMEGA9" -> "Омега-9 (Олеиновая)"
+        "CA" -> "Нутриент Ca (Кальций)"
+        "FE" -> "Нутриент Fe (Железо)"
+        "I" -> "Нутриент I (Йод)"
+        "K" -> "Нутриент K (Калий)"
+        "MG" -> "Нутриент Mg (Магний)"
+        "NA" -> "Нутриент Na (Натрий)"
+        "P" -> "Нутриент P (Фосфор)"
+        "ZN" -> "Нутриент Zn (Цинк)"
+        "SE" -> "Нутриент Se (Селен)"
+        "CU" -> "Нутриент Cu (Медь)"
+        "MN" -> "Нутриент Mn (Марганец)"
+        "NACL" -> "Нутриент NaCl (Соль поваренная)"
+        else -> "Нутриент $s"
+    }
+}
+
+fun getNutrientPhysiologyNote(symbol: String): String? {
+    return when (symbol.trim().uppercase()) {
+        "ОМЕГА3", "OMEGA3" -> "Незаменимые жирные кислоты (морские ЭПК/ДГК из рыбы и рыбьего жира усваиваются на ~90%, растительная АЛК из масел и орехов — лишь на ~10%). Снижают системное воспаление, укрепляют сосуды, мозг и сетчатку."
+        "ОМЕГА6", "OMEGA6" -> "Незаменимые жирные кислоты (подсолнечное, кукурузное масла, орехи, семечки). Нужны для кожи и иммунитета, но в избытке конкурируют с Омега-3 и усиливают воспаление. Оптимальный баланс Омега-6 : Омега-3 — не выше 4:1 (целевой потолок ~10 г/сут)."
+        "ОМЕГА9", "OMEGA9" -> "Мононенасыщенная олеиновая кислота (оливковое масло, авокадо, миндаль). Организм синтезирует её и сам; она не конкурирует с Омега-3, устойчива к окислению и служит безопасным базовым источником жиров."
+        else -> null
+    }
 }
 
 class MainActivity : ComponentActivity() {
@@ -465,7 +514,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                                         rowItems.forEach { n ->
                                             val hasNorm = n.dailyNorm != null && n.dailyNorm > 0f
                                             val (chipSym, numbersStr) = formatCompactChipData(n, nutrientDisplayMode)
-                                            val isLimitNutrient = n.name.equals("NaCl", ignoreCase = true) || n.name.equals("Na", ignoreCase = true)
+                                            val isLimitNutrient = n.name.equals("NaCl", ignoreCase = true) || n.name.equals("Na", ignoreCase = true) || n.name.equals("Омега6", ignoreCase = true)
                                             val progress = if (hasNorm) (n.totalAmount / n.dailyNorm!!).coerceIn(0f, 1f) else 0f
                                             val reached = hasNorm && n.totalAmount >= n.dailyNorm!!
                                             val textColor = when {
@@ -580,7 +629,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
 
         AlertDialog(
             onDismissRequest = { selectedNutrientDetail = null },
-            title = { Text("Нутриент: ${info.name}", fontSize = 17.sp, fontWeight = FontWeight.Bold) },
+            title = { Text(getNutrientHumanTitle(info.name), fontSize = 17.sp, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -602,7 +651,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                         )
                     }
                     if (info.dailyNorm != null && info.dailyNorm > 0f && normPct != null) {
-                        val isLimit = info.name.equals("NaCl", ignoreCase = true) || info.name.equals("Na", ignoreCase = true)
+                        val isLimit = info.name.equals("NaCl", ignoreCase = true) || info.name.equals("Na", ignoreCase = true) || info.name.equals("Омега6", ignoreCase = true)
                         val barProg = (normPct / 100f).coerceIn(0f, 1f)
                         val sCol = if (isLimit) Color(0xFF66BB6A) else Color(0xFFEF5350)
                         val eCol = if (isLimit) Color(0xFFEF5350) else Color(0xFF66BB6A)
@@ -621,6 +670,15 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                             color = barColor,
                             trackColor = Color.LightGray.copy(alpha = 0.35f),
                             modifier = Modifier.fillMaxWidth().height(8.dp)
+                        )
+                    }
+
+                    getNutrientPhysiologyNote(info.name)?.let { note ->
+                        Text(
+                            text = note,
+                            fontSize = 11.sp,
+                            color = Color.DarkGray,
+                            lineHeight = 14.sp
                         )
                     }
 
