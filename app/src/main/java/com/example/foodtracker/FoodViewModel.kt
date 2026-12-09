@@ -761,7 +761,7 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 ?.filter { it.rawAmount >= 0.05f || it.absorbedAmount >= 0.05f }
                 ?.sortedByDescending { if (useBio) it.absorbedAmount else it.rawAmount }
-                ?.take(3) ?: emptyList()
+                ?.take(5) ?: emptyList()
 
             DailyNutrientTotal(sym, convertedAbsorbed, convertedRaw, effectiveDailyNorm, targetUnit, top3)
         }.sortedWith(compareBy({ getNutrientCategoryRank(it.name) }, { it.name.lowercase() }))

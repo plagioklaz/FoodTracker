@@ -685,7 +685,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                     if (info.topSources.isNotEmpty()) {
                         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                         Text(
-                            text = if (bioActive) "Топ-3 источника (усвоено / съедено):" else "Топ-3 источника за день:",
+                            text = if (bioActive) "Топ-5 источников (усвоено / съедено):" else "Топ-5 источников за день:",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
                         )
