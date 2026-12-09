@@ -837,6 +837,35 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { dao.updateDiaryEntry(entry.copy(gramsConsumed = newGrams)) }
     }
     fun removeDiaryEntry(entry: DiaryEntry) { viewModelScope.launch { dao.deleteDiaryEntry(entry) } }
+    fun isProductPinned(product: Product): Boolean {
+        return try {
+            if (product.recipeJson.contains("isPinnedPhoto")) {
+                org.json.JSONObject(product.recipeJson).optBoolean("isPinnedPhoto", false)
+            } else false
+        } catch (_: Exception) { false }
+    }
+
+    fun getProductPinOrder(product: Product): Int {
+        return try {
+            if (product.recipeJson.contains("pinOrder")) {
+                org.json.JSONObject(product.recipeJson).optInt("pinOrder", Int.MAX_VALUE)
+            } else Int.MAX_VALUE
+        } catch (_: Exception) { Int.MAX_VALUE }
+    }
+
+    fun updatePinnedOrder(orderedPinnedProducts: List<Product>) {
+        viewModelScope.launch {
+            orderedPinnedProducts.forEachIndexed { idx, prod ->
+                val obj = try {
+                    if (prod.recipeJson.isNotBlank()) org.json.JSONObject(prod.recipeJson) else org.json.JSONObject()
+                } catch (_: Exception) { org.json.JSONObject() }
+                obj.put("isPinnedPhoto", true)
+                obj.put("pinOrder", idx)
+                dao.updateProduct(prod.copy(recipeJson = obj.toString()))
+            }
+        }
+    }
+
     fun saveProduct(product: Product) {
         viewModelScope.launch { if (product.id == 0) dao.insertProduct(product) else dao.updateProduct(product) }
     }

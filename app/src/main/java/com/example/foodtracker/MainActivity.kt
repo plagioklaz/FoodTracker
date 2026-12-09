@@ -20,6 +20,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.zIndex
+import kotlin.math.roundToInt
+
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.*
@@ -918,13 +928,35 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                     shape = RoundedCornerShape(10.dp)
                 )
 
+                val visibleProducts = remember(products) { products.filter { it.usageCount >= 0 } }
+                val pinnedProducts = remember(visibleProducts) {
+                    visibleProducts
+                        .filter { vm.isProductPinned(it) }
+                        .sortedWith(compareBy({ vm.getProductPinOrder(it) }, { it.id }))
+                }
+
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
                         .navigationBarsPadding(),
                     contentPadding = PaddingValues(bottom = 96.dp)
                 ) {
-                    items(products.filter { it.usageCount >= 0 }) { prod ->
+                    if (pinnedProducts.isNotEmpty() && searchQuery.isBlank()) {
+                        item(key = "pinned_photo_grid") {
+                            PinnedPhotoGrid(
+                                items = pinnedProducts,
+                                onSelectToEat = { prod ->
+                                    addingToDiaryProduct = prod
+                                    showDatabaseSheet = false
+                                },
+                                onReorder = { newOrdered ->
+                                    vm.updatePinnedOrder(newOrdered)
+                                }
+                            )
+                        }
+                    }
+
+                    items(visibleProducts, key = { it.id }) { prod ->
                         ProductRowItem(
                             product = prod,
                             onSelectToEat = { addingToDiaryProduct = prod; showDatabaseSheet = false },
@@ -1253,11 +1285,54 @@ fun AddConsumptionDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Внести ($dateLabel)", fontSize = 18.sp) },
+        title = null,
         text = {
             Column {
-                Text(product.name, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                        Text(
+                            text = "Внести ($dateLabel)",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = product.name,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    if (product.photoPath != null && File(product.photoPath).exists()) {
+                        AsyncImage(
+                            model = File(product.photoPath),
+                            contentDescription = product.name,
+                            modifier = Modifier
+                                .size(66.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .border(1.dp, Color.LightGray, RoundedCornerShape(10.dp)),
+                            contentScale = ContentScale.Crop
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(66.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFFE0E0E0)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Fastfood, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
                     value = gramsField,
                     onValueChange = {
@@ -1444,6 +1519,21 @@ fun ProductEditorDialog(
     var carbs100 by remember { mutableStateOf(prefilledData?.carbs?.toString() ?: product?.carbsPer100?.toString() ?: "") }
     var fiber100 by remember { mutableStateOf(prefilledData?.fiber?.toString() ?: product?.fiberPer100?.takeIf { it > 0f }?.toString() ?: "") }
     var portionGrams by remember { mutableStateOf(prefilledData?.weightGrams?.toString() ?: product?.portionWeightGrams?.toString() ?: "") }
+    var isPinnedPhoto by remember {
+        mutableStateOf(
+            try {
+                product?.recipeJson?.contains("\"isPinnedPhoto\":true") == true ||
+                    (product?.recipeJson?.contains("isPinnedPhoto") == true && org.json.JSONObject(product.recipeJson).optBoolean("isPinnedPhoto", false))
+            } catch (_: Exception) { false }
+        )
+    }
+    val existingPinOrder = remember(product) {
+        try {
+            if (product?.recipeJson?.contains("pinOrder") == true) {
+                org.json.JSONObject(product.recipeJson).optInt("pinOrder", Int.MAX_VALUE)
+            } else Int.MAX_VALUE
+        } catch (_: Exception) { Int.MAX_VALUE }
+    }
     var isSupplementPieces by remember { mutableStateOf(product?.isPieces ?: false) }
     var isLiquidDrops by remember {
         mutableStateOf(
@@ -1934,6 +2024,30 @@ fun ProductEditorDialog(
 
                 Surface(
                     shape = RoundedCornerShape(10.dp),
+                    color = if (isPinnedPhoto) Color(0xFFE8F5E9) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { isPinnedPhoto = !isPinnedPhoto }
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("Закрепить как фото вверху базы", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Крупная фото-плитка без текста для быстрого выбора без скролла", fontSize = 10.sp, color = Color.DarkGray, lineHeight = 13.sp)
+                        }
+                        Switch(
+                            checked = isPinnedPhoto,
+                            onCheckedChange = { isPinnedPhoto = it }
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
                     color = if (isSupplementPieces) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
                     modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
                 ) {
@@ -2416,6 +2530,12 @@ fun ProductEditorDialog(
                             if (isSupplementPieces) {
                                 metaObj.put("labelServingCount", srvCnt.toDouble())
                                 metaObj.put("isDrops", isLiquidDrops)
+                            }
+                            if (isPinnedPhoto) {
+                                metaObj.put("isPinnedPhoto", true)
+                                if (existingPinOrder != Int.MAX_VALUE) {
+                                    metaObj.put("pinOrder", existingPinOrder)
+                                }
                             }
                             val finalRecipeJson = if (metaObj.length() > 0) metaObj.toString() else ""
 
@@ -3141,4 +3261,113 @@ fun BirthDateInputDialog(
             TextButton(onClick = onDismiss) { Text("Отмена") }
         }
     )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun PinnedPhotoGrid(
+    items: List<Product>,
+    onSelectToEat: (Product) -> Unit,
+    onReorder: (List<Product>) -> Unit
+) {
+    val localList = remember(items) { mutableStateListOf<Product>().apply { addAll(items) } }
+    var draggedId by remember { mutableStateOf<Int?>(null) }
+    var dragOffset by remember { mutableStateOf(Offset.Zero) }
+    val itemCenters = remember { mutableStateMapOf<Int, Offset>() }
+
+    FlowRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        localList.forEach { prod ->
+            val isDragging = draggedId == prod.id
+            Box(
+                modifier = Modifier
+                    .size(74.dp)
+                    .zIndex(if (isDragging) 10f else 0f)
+                    .onGloballyPositioned { coords ->
+                        val pos = coords.positionInParent()
+                        itemCenters[prod.id] = Offset(
+                            pos.x + coords.size.width / 2f,
+                            pos.y + coords.size.height / 2f
+                        )
+                    }
+                    .graphicsLayer {
+                        if (isDragging) {
+                            translationX = dragOffset.x
+                            translationY = dragOffset.y
+                            scaleX = 1.08f
+                            scaleY = 1.08f
+                            shadowElevation = 10f
+                        }
+                    }
+                    .clip(RoundedCornerShape(8.dp))
+                    .border(
+                        width = if (isDragging) 2.dp else 1.dp,
+                        color = if (isDragging) MaterialTheme.colorScheme.primary else Color.LightGray.copy(alpha = 0.6f),
+                        shape = RoundedCornerShape(8.dp)
+                    )
+                    .background(Color(0xFFE0E0E0))
+                    .pointerInput(prod.id) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = {
+                                draggedId = prod.id
+                                dragOffset = Offset.Zero
+                            },
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                dragOffset += dragAmount
+                                val currentCenter = itemCenters[prod.id]
+                                if (currentCenter != null) {
+                                    val movedCenter = currentCenter + dragOffset
+                                    val currentIndex = localList.indexOfFirst { it.id == prod.id }
+                                    if (currentIndex != -1) {
+                                        val targetEntry = itemCenters.entries.firstOrNull { (otherId, otherCenter) ->
+                                            otherId != prod.id &&
+                                                kotlin.math.abs(movedCenter.x - otherCenter.x) < 42f &&
+                                                kotlin.math.abs(movedCenter.y - otherCenter.y) < 42f
+                                        }
+                                        if (targetEntry != null) {
+                                            val targetIndex = localList.indexOfFirst { it.id == targetEntry.key }
+                                            if (targetIndex != -1 && targetIndex != currentIndex) {
+                                                val movedItem = localList.removeAt(currentIndex)
+                                                localList.add(targetIndex, movedItem)
+                                                dragOffset = Offset.Zero
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            onDragEnd = {
+                                draggedId = null
+                                dragOffset = Offset.Zero
+                                onReorder(localList.toList())
+                            },
+                            onDragCancel = {
+                                draggedId = null
+                                dragOffset = Offset.Zero
+                            }
+                        )
+                    }
+                    .clickable {
+                        if (draggedId == null) onSelectToEat(prod)
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                if (prod.photoPath != null && File(prod.photoPath).exists()) {
+                    AsyncImage(
+                        model = File(prod.photoPath),
+                        contentDescription = prod.name,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
+                } else {
+                    Icon(Icons.Default.Fastfood, contentDescription = prod.name, tint = Color.White, modifier = Modifier.size(28.dp))
+                }
+            }
+        }
+    }
 }
