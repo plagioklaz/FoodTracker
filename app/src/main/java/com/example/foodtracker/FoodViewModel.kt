@@ -55,6 +55,23 @@ val SUPPLEMENT_CHEM_FORMS = listOf(
     SupplementChemForm("vit_e_dl", "Витамин E dl-альфа синтетический рацемат (усв. 50%)", 1.0, 0.50, "E")
 )
 
+data class UserProfile(
+    val isMale: Boolean = true,
+    val age: Int = 35,
+    val heightCm: Float = 178f,
+    val weightKg: Float = 80f,
+    val bodyFatPercent: Float? = null,
+    val activityLevel: Int = 1 // 0 = Низкий, 1 = Умеренный, 2 = Высокий, 3 = Очень высокий
+)
+
+data class ProfileMetrics(
+    val usedBodyFatPct: Float,
+    val isBodyFatEstimated: Boolean,
+    val lbmKg: Float,
+    val bmrKcal: Int,
+    val tdeeKcal: Int
+)
+
 data class NutrientNorm(
     val name: String,
     val dailyNorm: Float,
@@ -227,6 +244,114 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         } catch (_: Exception) {
             defaultNorms
         }
+    }
+
+    private val _userProfile = MutableStateFlow(loadUserProfile())
+    val userProfile: StateFlow<UserProfile> = _userProfile.asStateFlow()
+
+    private fun loadUserProfile(): UserProfile {
+        val bfVal = prefs.getFloat("profile_bf", -1f)
+        return UserProfile(
+            isMale = prefs.getBoolean("profile_is_male", true),
+            age = prefs.getInt("profile_age", 35),
+            heightCm = prefs.getFloat("profile_height", 178f),
+            weightKg = prefs.getFloat("profile_weight", 80f),
+            bodyFatPercent = if (bfVal >= 0f) bfVal else null,
+            activityLevel = prefs.getInt("profile_activity", 1).coerceIn(0, 3)
+        )
+    }
+
+    fun saveUserProfile(profile: UserProfile) {
+        prefs.edit()
+            .putBoolean("profile_is_male", profile.isMale)
+            .putInt("profile_age", profile.age.coerceIn(14, 110))
+            .putFloat("profile_height", profile.heightCm.coerceIn(100f, 240f))
+            .putFloat("profile_weight", profile.weightKg.coerceIn(30f, 300f))
+            .putFloat("profile_bf", profile.bodyFatPercent?.coerceIn(3f, 65f) ?: -1f)
+            .putInt("profile_activity", profile.activityLevel.coerceIn(0, 3))
+            .apply()
+        _userProfile.value = profile
+    }
+
+    fun computeProfileMetrics(profile: UserProfile): ProfileMetrics {
+        val hMeters = (profile.heightCm / 100f).coerceAtLeast(1.0f)
+        val bmi = profile.weightKg / (hMeters * hMeters)
+        val isEst = profile.bodyFatPercent == null
+        // Если % жира не введён вручную, оцениваем по формуле Deurenberg (ИМТ + возраст + пол)
+        val bf = (profile.bodyFatPercent ?: (1.20f * bmi + 0.23f * profile.age - 10.8f * (if (profile.isMale) 1f else 0f) - 5.4f))
+            .coerceIn(5f, 60f)
+        val lbm = (profile.weightKg * (1f - bf / 100f)).coerceAtLeast(25f)
+        // Формула Кэтча — МакАрдла по тощей массе тела
+        val bmr = (370f + 21.6f * lbm).toInt()
+        val mult = when (profile.activityLevel) {
+            0 -> 1.20f
+            1 -> 1.375f
+            2 -> 1.55f
+            else -> 1.725f
+        }
+        val tdee = (bmr * mult).toInt()
+        return ProfileMetrics(
+            usedBodyFatPct = kotlin.math.round(bf * 10f) / 10f,
+            isBodyFatEstimated = isEst,
+            lbmKg = kotlin.math.round(lbm * 10f) / 10f,
+            bmrKcal = bmr,
+            tdeeKcal = tdee
+        )
+    }
+
+    fun calculatePersonalizedNorms(profile: UserProfile, currentNorms: List<NutrientNorm>): List<NutrientNorm> {
+        val metrics = computeProfileMetrics(profile)
+        val lbm = metrics.lbmKg
+        val actBoost = when (profile.activityLevel) {
+            0 -> 0.00f
+            1 -> 0.08f
+            2 -> 0.16f
+            else -> 0.24f
+        }
+        fun rInt(v: Float): Float = kotlin.math.round(v).coerceAtLeast(1f)
+        fun r1(v: Float): Float = (kotlin.math.round(v * 10f) / 10f).coerceAtLeast(0.1f)
+
+        val calculatedMap = linkedMapOf(
+            "Клетчатка" to (rInt(metrics.tdeeKcal / 1000f * 14f) to "г"),
+            "Ca" to ((if (profile.age >= 51) 1200f else 1000f) to "мг"),
+            "Fe" to ((if (profile.isMale) rInt(10f * (1f + actBoost * 0.5f)) else if (profile.age < 51) 18f else 10f) to "мг"),
+            "Mg" to (rInt(lbm * (if (profile.isMale) 6.0f else 5.8f) * (1f + actBoost)) to "мг"),
+            "K" to (rInt(lbm * 54f * (1f + actBoost * 0.6f)) to "мг"),
+            "P" to (rInt(lbm * 12.3f) to "мг"),
+            "Zn" to (rInt((if (profile.isMale) 12f else 9f) * (1f + actBoost * 0.6f)) to "мг"),
+            "I" to (150f to "мкг"),
+            "NaCl" to (r1(5.0f + if (profile.activityLevel >= 2) 1.0f else 0f) to "г"),
+            "Na" to (rInt(2000f + if (profile.activityLevel >= 2) 400f else 0f) to "мг"),
+            "D" to ((if (profile.age >= 65) 20f else 15f) to "мкг"),
+            "C" to (rInt((if (profile.isMale) 95f else 80f) * (1f + actBoost * 0.8f)) to "мг"),
+            "A" to ((if (profile.isMale) 900f else 700f) to "мкг"),
+            "E" to (15f to "мг"),
+            "B1" to (r1(1.5f * (1f + actBoost)) to "мг"),
+            "B2" to (r1(1.8f * (1f + actBoost)) to "мг"),
+            "B6" to (r1(2.0f * (1f + actBoost)) to "мг"),
+            "B12" to (3.0f to "мкг"),
+            "Омега3" to (r1(1.2f * (1f + actBoost * 0.5f)) to "г")
+        )
+
+        val result = mutableListOf<NutrientNorm>()
+        val handledSymbols = mutableSetOf<String>()
+
+        for (existing in currentNorms) {
+            val sym = toShortSymbol(existing.name)
+            val calc = calculatedMap[sym]
+            if (calc != null) {
+                result.add(existing.copy(dailyNorm = calc.first, unit = calc.second))
+                handledSymbols.add(sym)
+            } else {
+                result.add(existing)
+            }
+        }
+        for ((sym, pair) in calculatedMap) {
+            if (sym !in handledSymbols) {
+                result.add(NutrientNorm(name = sym, dailyNorm = pair.first, unit = pair.second, enabled = true))
+            }
+        }
+        return result
     }
 
     fun saveNutrientNorms(list: List<NutrientNorm>) {

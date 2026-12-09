@@ -2149,9 +2149,29 @@ fun SettingsDialog(
 ) {
     val context = LocalContext.current
     val savedNorms by vm.nutrientNorms.collectAsState()
+    val savedProfile by vm.userProfile.collectAsState()
     val nutrientDisplayMode by vm.nutrientDisplayMode.collectAsState()
     val showNutrientProgressFill by vm.showNutrientProgressFill.collectAsState()
     val editableNorms = remember { mutableStateListOf<NutrientNorm>().apply { addAll(savedNorms) } }
+
+    var isMale by remember { mutableStateOf(savedProfile.isMale) }
+    var ageText by remember { mutableStateOf(savedProfile.age.toString()) }
+    var heightText by remember { mutableStateOf(formatCleanWeight(savedProfile.heightCm)) }
+    var weightText by remember { mutableStateOf(formatCleanWeight(savedProfile.weightKg)) }
+    var bodyFatText by remember { mutableStateOf(savedProfile.bodyFatPercent?.let { formatCleanWeight(it) } ?: "") }
+    var activityLevel by remember { mutableIntStateOf(savedProfile.activityLevel) }
+
+    val draftProfile = remember(isMale, ageText, heightText, weightText, bodyFatText, activityLevel) {
+        UserProfile(
+            isMale = isMale,
+            age = ageText.toIntOrNull()?.coerceIn(14, 110) ?: savedProfile.age,
+            heightCm = heightText.replace(",", ".").toFloatOrNull()?.coerceIn(100f, 240f) ?: savedProfile.heightCm,
+            weightKg = weightText.replace(",", ".").toFloatOrNull()?.coerceIn(30f, 300f) ?: savedProfile.weightKg,
+            bodyFatPercent = bodyFatText.replace(",", ".").toFloatOrNull()?.takeIf { it in 3f..65f },
+            activityLevel = activityLevel
+        )
+    }
+    val liveMetrics = remember(draftProfile) { vm.computeProfileMetrics(draftProfile) }
 
     val exportZipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         uri?.let {
@@ -2191,6 +2211,132 @@ fun SettingsDialog(
                     .padding(14.dp)
                     .verticalScroll(rememberScrollState())
             ) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Профиль и тощая масса тела (LBM):", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            FilterChip(
+                                selected = isMale,
+                                onClick = { isMale = true },
+                                label = { Text("Мужской", fontSize = 12.sp) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            FilterChip(
+                                selected = !isMale,
+                                onClick = { isMale = false },
+                                label = { Text("Женский", fontSize = 12.sp) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedTextField(
+                                value = ageText,
+                                onValueChange = { ageText = it },
+                                label = { Text("Возраст", fontSize = 11.sp) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = heightText,
+                                onValueChange = { heightText = it },
+                                label = { Text("Рост (см)", fontSize = 11.sp) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedTextField(
+                                value = weightText,
+                                onValueChange = { weightText = it },
+                                label = { Text("Вес (кг)", fontSize = 11.sp) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = bodyFatText,
+                                onValueChange = { bodyFatText = it },
+                                label = { Text("% жира (опц.)", fontSize = 11.sp) },
+                                placeholder = { Text("~${liveMetrics.usedBodyFatPct}%", fontSize = 11.sp) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        Text("Уровень активности (бытовая ходьба + спорт):", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        val activityOptions = listOf(
+                            Triple(0, "1. Низкий (×1.20 — сидячий образ жизни)", "Работа за компьютером, поездки на транспорте, < 4 000 шагов в день (< 3 км), без тренировок."),
+                            Triple(1, "2. Умеренный (×1.375 — ходьба или лёгкий спорт)", "Ежедневная ходьба 7–10 км (~10–13 тыс. шагов) без зала ИЛИ сидячая работа + 2–3 тренировки в неделю по 45–60 мин."),
+                            Triple(2, "3. Высокий (×1.55 — активный день + зал)", "Ежедневная ходьба 8–12 км / подвижная работа ПЛЮС регулярные силовые или кардио-тренировки 3–5 раз в неделю по 1–1.5 ч."),
+                            Triple(3, "4. Очень высокий (×1.725 — интенсивный спорт / труд)", "Тяжёлый физический труд на ногах ИЛИ ежедневные интенсивные тренировки (6–7 раз в неделю, повышенное потоотделение).")
+                        )
+                        activityOptions.forEach { (idx, title, desc) ->
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (activityLevel == idx) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { activityLevel = idx }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    RadioButton(
+                                        selected = activityLevel == idx,
+                                        onClick = { activityLevel = idx },
+                                        modifier = Modifier.size(28.dp).padding(top = 2.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(title, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, lineHeight = 14.sp)
+                                        Text(desc, fontSize = 10.sp, color = Color.DarkGray, lineHeight = 13.sp)
+                                    }
+                                }
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Тощая масса (LBM): ${liveMetrics.lbmKg} кг (жир ${liveMetrics.usedBodyFatPct}%${if (liveMetrics.isBodyFatEstimated) " авто" else ""}) • Обмен: ${liveMetrics.bmrKcal} ккал • Расход: ~${liveMetrics.tdeeKcal} ккал/сут",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                lineHeight = 14.sp,
+                                modifier = Modifier.padding(8.dp)
+                            )
+                        }
+
+                        FilledTonalButton(
+                            onClick = {
+                                vm.saveUserProfile(draftProfile)
+                                val updated = vm.calculatePersonalizedNorms(draftProfile, editableNorms.toList())
+                                editableNorms.clear()
+                                editableNorms.addAll(updated)
+                                Toast.makeText(context, "Нормы рассчитаны по LBM (${liveMetrics.lbmKg} кг)!", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Рассчитать и подставить мои нормы", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
