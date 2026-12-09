@@ -2388,6 +2388,7 @@ fun SettingsDialog(
     var isMale by remember { mutableStateOf(savedProfile.isMale) }
     var birthDateMillis by remember { mutableLongStateOf(savedProfile.birthDateMillis) }
     var showBirthDatePicker by remember { mutableStateOf(false) }
+    var showNormsExplanationDialog by remember { mutableStateOf(false) }
     var heightText by remember { mutableStateOf(formatCleanWeight(savedProfile.heightCm)) }
     var weightText by remember { mutableStateOf(formatCleanWeight(savedProfile.weightKg)) }
     var bodyFatText by remember { mutableStateOf(savedProfile.bodyFatPercent?.let { formatCleanWeight(it) } ?: "") }
@@ -2426,6 +2427,62 @@ fun SettingsDialog(
                 Toast.makeText(context, "Восстановлено продуктов с фото: $count", Toast.LENGTH_LONG).show()
             }
         }
+    }
+
+    if (showNormsExplanationDialog) {
+        AlertDialog(
+            onDismissRequest = { showNormsExplanationDialog = false },
+            title = { Text("Нормы ВОЗ vs Физиологическая потребность", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "1. Суточные нормы ВОЗ / РСП (валовые — Режим 1)",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        "Это количество нутриента, которое должно содержаться в съеденной пище («на тарелке»). В эти цифры заранее заложены средние потери при переваривании и неполном всасывании в кишечнике.\n• Примеры норм ВОЗ: Железо (Fe) — 10–18 мг, Кальций (Ca) — 1000 мг, Магний (Mg) — 400 мг.",
+                        fontSize = 12.sp,
+                        lineHeight = 15.sp
+                    )
+
+                    HorizontalDivider()
+
+                    Text(
+                        "2. Физиологическая потребность (Physiological Requirement — Режимы 2 и 3)",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF1B5E20)
+                    )
+                    Text(
+                        "Это количество чистого вещества, которое должно реально пройти через стенку кишечника в кровь и дойти до тканей, чтобы восполнить суточные траты организма.\n• Примеры чистой потребности: Железо (Fe) — ~1.1–1.5 мг/сут (~11% от валовой нормы), Кальций (Ca) — ~350 мг (35%), Магний (Mg) — ~160 мг (40%), Цинк (Zn) — ~3.6 мг (30%).",
+                        fontSize = 12.sp,
+                        lineHeight = 15.sp
+                    )
+
+                    HorizontalDivider()
+
+                    Text(
+                        "Как считает FoodTracker:",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "В таблице настроек всегда задаются привычные валовые нормы (как на этикетках). При включении режимов «Усвоено» (2 или 3) приложение автоматически переводит вашу валовую норму в чистую физиологическую потребность и сравнивает её с реально усвоенным количеством (с учётом формы БАДа, гемового/негемового железа, синергии и оксалатов).",
+                        fontSize = 12.sp,
+                        lineHeight = 15.sp,
+                        color = Color.DarkGray
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = { showNormsExplanationDialog = false }) { Text("Понятно") }
+            }
+        )
     }
 
     if (showBirthDatePicker) {
@@ -2623,7 +2680,27 @@ fun SettingsDialog(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
-                        Text("Формат нутриентов и биодоступность:", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Формат нутриентов и биодоступность:",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = { showNormsExplanationDialog = true },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                modifier = Modifier.height(28.dp)
+                            ) {
+                                Icon(Icons.Default.Info, contentDescription = "Справка", modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(3.dp))
+                                Text("Нормы ВОЗ?", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
                         Spacer(Modifier.height(4.dp))
                         val modeOptions = listOf(
                             0 to "1. Съедено / норма (без пересчёта биодоступности)",
