@@ -18,6 +18,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -204,6 +205,18 @@ fun packChipsIntoTightRows(
         }
     }
     return rows.map { it.first }
+}
+
+fun formatAgeYearsRu(age: Int): String {
+    val mod100 = age % 100
+    val mod10 = age % 10
+    val word = when {
+        mod100 in 11..14 -> "лет"
+        mod10 == 1 -> "год"
+        mod10 in 2..4 -> "года"
+        else -> "лет"
+    }
+    return "$age $word"
 }
 
 class MainActivity : ComponentActivity() {
@@ -2155,21 +2168,25 @@ fun SettingsDialog(
     val editableNorms = remember { mutableStateListOf<NutrientNorm>().apply { addAll(savedNorms) } }
 
     var isMale by remember { mutableStateOf(savedProfile.isMale) }
-    var ageText by remember { mutableStateOf(savedProfile.age.toString()) }
+    var birthDateMillis by remember { mutableLongStateOf(savedProfile.birthDateMillis) }
+    var showBirthDatePicker by remember { mutableStateOf(false) }
     var heightText by remember { mutableStateOf(formatCleanWeight(savedProfile.heightCm)) }
     var weightText by remember { mutableStateOf(formatCleanWeight(savedProfile.weightKg)) }
     var bodyFatText by remember { mutableStateOf(savedProfile.bodyFatPercent?.let { formatCleanWeight(it) } ?: "") }
     var activityLevel by remember { mutableIntStateOf(savedProfile.activityLevel) }
 
-    val draftProfile = remember(isMale, ageText, heightText, weightText, bodyFatText, activityLevel) {
+    val draftProfile = remember(isMale, birthDateMillis, heightText, weightText, bodyFatText, activityLevel) {
         UserProfile(
             isMale = isMale,
-            age = ageText.toIntOrNull()?.coerceIn(14, 110) ?: savedProfile.age,
+            birthDateMillis = birthDateMillis,
             heightCm = heightText.replace(",", ".").toFloatOrNull()?.coerceIn(100f, 240f) ?: savedProfile.heightCm,
             weightKg = weightText.replace(",", ".").toFloatOrNull()?.coerceIn(30f, 300f) ?: savedProfile.weightKg,
             bodyFatPercent = bodyFatText.replace(",", ".").toFloatOrNull()?.takeIf { it in 3f..65f },
             activityLevel = activityLevel
         )
+    }
+    val dobFormatted = remember(birthDateMillis) {
+        SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date(birthDateMillis))
     }
     val liveMetrics = remember(draftProfile) { vm.computeProfileMetrics(draftProfile) }
 
@@ -2234,22 +2251,32 @@ fun SettingsDialog(
                             )
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedTextField(
-                                value = ageText,
-                                onValueChange = { ageText = it },
-                                label = { Text("Возраст", fontSize = 11.sp) },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                singleLine = true,
-                                modifier = Modifier.weight(1f)
-                            )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedButton(
+                                onClick = { showBirthDatePicker = true },
+                                shape = RoundedCornerShape(4.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.weight(1.25f).height(56.dp)
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.Start) {
+                                    Text("Дата рождения", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        text = "$dobFormatted (${formatAgeYearsRu(draftProfile.age)})",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                             OutlinedTextField(
                                 value = heightText,
                                 onValueChange = { heightText = it },
                                 label = { Text("Рост (см)", fontSize = 11.sp) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 singleLine = true,
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(0.75f)
                             )
                         }
 
@@ -2522,6 +2549,7 @@ fun IngredientPickerDialog(
     val filtered = remember(query, products) {
         if (query.isBlank()) products else products.filter { it.name.contains(query, ignoreCase = true) }
     }
+
 
     AlertDialog(
         onDismissRequest = onDismiss,

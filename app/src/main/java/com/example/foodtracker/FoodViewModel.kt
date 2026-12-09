@@ -57,12 +57,25 @@ val SUPPLEMENT_CHEM_FORMS = listOf(
 
 data class UserProfile(
     val isMale: Boolean = true,
-    val age: Int = 35,
+    val birthDateMillis: Long = Calendar.getInstance().apply { add(Calendar.YEAR, -35) }.timeInMillis,
     val heightCm: Float = 178f,
     val weightKg: Float = 80f,
     val bodyFatPercent: Float? = null,
     val activityLevel: Int = 1 // 0 = Низкий, 1 = Умеренный, 2 = Высокий, 3 = Очень высокий
-)
+) {
+    val age: Int
+        get() {
+            val dob = Calendar.getInstance().apply { timeInMillis = birthDateMillis }
+            val now = Calendar.getInstance()
+            var years = now.get(Calendar.YEAR) - dob.get(Calendar.YEAR)
+            if (now.get(Calendar.MONTH) < dob.get(Calendar.MONTH) ||
+                (now.get(Calendar.MONTH) == dob.get(Calendar.MONTH) && now.get(Calendar.DAY_OF_MONTH) < dob.get(Calendar.DAY_OF_MONTH))
+            ) {
+                years--
+            }
+            return years.coerceIn(14, 110)
+        }
+}
 
 data class ProfileMetrics(
     val usedBodyFatPct: Float,
@@ -251,9 +264,16 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun loadUserProfile(): UserProfile {
         val bfVal = prefs.getFloat("profile_bf", -1f)
+        val savedDob = prefs.getLong("profile_birth_date", Long.MIN_VALUE)
+        val dobMillis = if (savedDob != Long.MIN_VALUE) {
+            savedDob
+        } else {
+            val legacyAge = prefs.getInt("profile_age", 35).coerceIn(14, 110)
+            Calendar.getInstance().apply { add(Calendar.YEAR, -legacyAge) }.timeInMillis
+        }
         return UserProfile(
             isMale = prefs.getBoolean("profile_is_male", true),
-            age = prefs.getInt("profile_age", 35),
+            birthDateMillis = dobMillis,
             heightCm = prefs.getFloat("profile_height", 178f),
             weightKg = prefs.getFloat("profile_weight", 80f),
             bodyFatPercent = if (bfVal >= 0f) bfVal else null,
@@ -264,7 +284,7 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
     fun saveUserProfile(profile: UserProfile) {
         prefs.edit()
             .putBoolean("profile_is_male", profile.isMale)
-            .putInt("profile_age", profile.age.coerceIn(14, 110))
+            .putLong("profile_birth_date", profile.birthDateMillis)
             .putFloat("profile_height", profile.heightCm.coerceIn(100f, 240f))
             .putFloat("profile_weight", profile.weightKg.coerceIn(30f, 300f))
             .putFloat("profile_bf", profile.bodyFatPercent?.coerceIn(3f, 65f) ?: -1f)
