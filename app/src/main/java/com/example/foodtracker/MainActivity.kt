@@ -2210,6 +2210,17 @@ fun SettingsDialog(
         }
     }
 
+    if (showBirthDatePicker) {
+        BirthDateInputDialog(
+            initialDateMillis = birthDateMillis,
+            onDismiss = { showBirthDatePicker = false },
+            onConfirm = { newMillis ->
+                birthDateMillis = newMillis
+                showBirthDatePicker = false
+            }
+        )
+    }
+
     BasicAlertDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -2236,39 +2247,63 @@ fun SettingsDialog(
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("Профиль и тощая масса тела (LBM):", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            FilterChip(
-                                selected = isMale,
-                                onClick = { isMale = true },
-                                label = { Text("Мужской", fontSize = 12.sp) },
-                                modifier = Modifier.weight(1f)
-                            )
-                            FilterChip(
-                                selected = !isMale,
-                                onClick = { isMale = false },
-                                label = { Text("Женский", fontSize = 12.sp) },
-                                modifier = Modifier.weight(1f)
-                            )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            val commonBorder = BorderStroke(1.dp, Color(0xFF9E9E9E))
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                border = commonBorder,
+                                color = if (isMale) Color(0xFFC8E6C9) else Color.Transparent,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(36.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { isMale = true }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = "Мужской",
+                                        fontSize = 13.sp,
+                                        fontWeight = if (isMale) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (isMale) Color(0xFF1B5E20) else MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                border = commonBorder,
+                                color = if (!isMale) Color(0xFFC8E6C9) else Color.Transparent,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(36.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { isMale = false }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = "Женский",
+                                        fontSize = 13.sp,
+                                        fontWeight = if (!isMale) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (!isMale) Color(0xFF1B5E20) else MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedButton(
-                                onClick = { showBirthDatePicker = true },
-                                shape = RoundedCornerShape(4.dp),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                modifier = Modifier.weight(1.25f).height(56.dp)
-                            ) {
-                                Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.Start) {
-                                    Text("Дата рождения", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(
-                                        text = "$dobFormatted (${formatAgeYearsRu(draftProfile.age)})",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                            Box(modifier = Modifier.weight(1f)) {
+                                OutlinedTextField(
+                                    value = formatAgeYearsRu(draftProfile.age),
+                                    onValueChange = {},
+                                    readOnly = true,
+                                    label = { Text("Возраст ($dobFormatted)", fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .clickable { showBirthDatePicker = true }
+                                )
                             }
                             OutlinedTextField(
                                 value = heightText,
@@ -2276,7 +2311,7 @@ fun SettingsDialog(
                                 label = { Text("Рост (см)", fontSize = 11.sp) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 singleLine = true,
-                                modifier = Modifier.weight(0.75f)
+                                modifier = Modifier.weight(1f)
                             )
                         }
 
@@ -2513,6 +2548,7 @@ fun SettingsDialog(
                     TextButton(onClick = onDismiss) { Text("Отмена") }
                     Spacer(Modifier.width(8.dp))
                     Button(onClick = {
+                        vm.saveUserProfile(draftProfile)
                         vm.saveNutrientNorms(editableNorms)
                         onDismiss()
                     }) { Text("Сохранить") }
@@ -2645,6 +2681,93 @@ fun QuickCaloriesDialog(
                 val k = kcalText.replace(",", ".").toFloatOrNull() ?: 0f
                 if (k > 0f) onConfirm(k, noteText)
             }) { Text("Добавить") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Отмена") }
+        }
+    )
+}
+
+@Composable
+fun BirthDateInputDialog(
+    initialDateMillis: Long,
+    onDismiss: () -> Unit,
+    onConfirm: (Long) -> Unit
+) {
+    val initialStr = remember(initialDateMillis) {
+        SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date(initialDateMillis))
+    }
+    var dateField by remember {
+        mutableStateOf(TextFieldValue(text = initialStr, selection = TextRange(0, initialStr.length)))
+    }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    LaunchedEffect(Unit) {
+        delay(120)
+        focusRequester.requestFocus()
+        keyboardController?.show()
+    }
+
+    fun formatDigitsToDate(raw: String): String {
+        val digits = raw.filter { it.isDigit() }.take(8)
+        return buildString {
+            digits.forEachIndexed { idx, ch ->
+                if (idx == 2 || idx == 4) append('.')
+                append(ch)
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Дата рождения", fontSize = 17.sp, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Введите дату в формате дд.мм.гггг:", fontSize = 12.sp, color = Color.Gray)
+                OutlinedTextField(
+                    value = dateField,
+                    onValueChange = { tfv ->
+                        errorMsg = null
+                        val formatted = formatDigitsToDate(tfv.text)
+                        dateField = TextFieldValue(text = formatted, selection = TextRange(formatted.length))
+                    },
+                    label = { Text("дд.мм.гггг") },
+                    placeholder = { Text("15.05.1990") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    isError = errorMsg != null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester)
+                )
+                if (errorMsg != null) {
+                    Text(errorMsg!!, fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                val parts = dateField.text.split(".")
+                val d = parts.getOrNull(0)?.toIntOrNull()
+                val m = parts.getOrNull(1)?.toIntOrNull()
+                val y = parts.getOrNull(2)?.toIntOrNull()
+                val curYear = Calendar.getInstance().get(Calendar.YEAR)
+                if (d == null || m == null || y == null || d !in 1..31 || m !in 1..12 || y !in (curYear - 110)..(curYear - 10)) {
+                    errorMsg = "Проверьте корректность даты (например, 15.05.1990)"
+                } else {
+                    val cal = Calendar.getInstance().apply {
+                        isLenient = false
+                        set(y, m - 1, d, 12, 0, 0)
+                    }
+                    try {
+                        onConfirm(cal.timeInMillis)
+                    } catch (_: Exception) {
+                        errorMsg = "Такой даты не существует в календаре"
+                    }
+                }
+            }) { Text("ОК") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Отмена") }
