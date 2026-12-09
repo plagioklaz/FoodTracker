@@ -998,55 +998,71 @@ fun ProductRowItem(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 3.dp)
+            .padding(horizontal = 10.dp, vertical = 2.dp)
             .clickable { onSelectToEat() },
         elevation = CardDefaults.cardElevation(1.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(IntrinsicSize.Min),
+                .height(58.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            FullHeightThumbnail(product.photoPath, product.name)
+            if (product.photoPath != null && File(product.photoPath).exists()) {
+                AsyncImage(
+                    model = File(product.photoPath),
+                    contentDescription = product.name,
+                    modifier = Modifier.size(58.dp),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(58.dp)
+                        .background(Color(0xFFE0E0E0)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Default.Fastfood, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                }
+            }
 
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                verticalArrangement = Arrangement.Center
             ) {
                 Text(
                     product.name,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    lineHeight = 17.sp
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = String.format(
-                        Locale.US,
-                        "100${if (false) "шт" else "г"}: %.0f ккал • Б:%.1f Ж:%.1f У:%.1f",
-                        product.kcalPer100, product.proteinPer100, product.fatPer100, product.carbsPer100
-                    ),
                     fontSize = 12.sp,
-                    color = Color.DarkGray,
+                    lineHeight = 14.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val infoLine = buildString {
+                    append(
+                        String.format(
+                            Locale.US,
+                            "%.0f ккал (Б:%.1f Ж:%.1f У:%.1f)",
+                            product.kcalPer100, product.proteinPer100, product.fatPer100, product.carbsPer100
+                        )
+                    )
+                    if (product.portionWeightGrams != null && product.portionWeightGrams > 0f) {
+                        append(String.format(Locale.US, " • П:%.0fг", product.portionWeightGrams))
+                    }
+                }
+                Text(
+                    text = infoLine,
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (product.portionWeightGrams != null && product.portionKcal != null) {
-                    Text(
-                        text = String.format(Locale.US, "Порция (%.0f%s): %.0f ккал", product.portionWeightGrams, if (false) "шт" else "г", product.portionKcal),
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
             }
 
-            IconButton(onClick = onEditClick, modifier = Modifier.padding(end = 2.dp)) {
-                Icon(Icons.Default.Edit, contentDescription = "Редактировать", modifier = Modifier.size(20.dp))
+            IconButton(onClick = onEditClick, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Default.Edit, contentDescription = "Редактировать", modifier = Modifier.size(18.dp))
             }
         }
     }

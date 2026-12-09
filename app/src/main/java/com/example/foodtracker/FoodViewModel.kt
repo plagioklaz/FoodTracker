@@ -201,7 +201,11 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
             l == "цинк" || l == "zn" -> return "Zn"
             l == "соль" || l == "nacl" -> return "NaCl"
             l == "йод" || l == "i" || l == "й" -> return "I"
-            l.startsWith("омега") || l.startsWith("omega") -> return if (l.contains("9")) "Омега9" else "Омега3"
+            l.startsWith("омега") || l.startsWith("omega") -> return when {
+                l.contains("6") -> "Омега6"
+                l.contains("9") -> "Омега9"
+                else -> "Омега3"
+            }
         }
         // Заменяем русские буквы-двойники на латинские (Е->E, С->C, В->B, А->A и т.д.)
         val homoglyphs = mapOf(
@@ -506,7 +510,7 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
             "D", "E", "C" -> 0.80f
             "B1", "B2", "B6" -> 0.75f
             "K", "I", "Омега3" -> 0.90f
-            "Na", "NaCl", "Омега9" -> 0.95f
+            "Na", "NaCl", "Омега6", "Омега6", "Омега9" -> 0.95f
             else -> 0.80f
         }
     }
@@ -567,7 +571,7 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
             }
             "Zn" -> if (isMeatOrLiver || isFishOrSeafood || isDairyOrEgg) 0.35 else 0.15
             "Омега3" -> if (isFishOrSeafood) 0.90 else 0.10
-            "Омега9" -> 0.95
+            "Омега6", "Омега9" -> 0.95
             "A" -> {
                 val rawA = if (isMeatOrLiver || isDairyOrEgg || isFishOrSeafood) 0.80 else 0.20
                 if (hasFatSynergy) (rawA * 1.25).coerceAtMost(0.95) else rawA

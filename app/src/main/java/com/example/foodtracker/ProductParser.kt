@@ -266,7 +266,7 @@ class ProductParser(private val context: Context) {
         val fiber: Float = 0f, val salt: Float = 0f, val ca: Float = 0f, val fe: Float = 0f, val mg: Float = 0f,
         val k: Float = 0f, val p: Float = 0f, val vitC: Float = 0f, val vitA: Float = 0f, val vitD: Float = 0f,
         val vitB1: Float = 0f, val vitB2: Float = 0f, val vitB6: Float = 0f, val vitB12: Float = 0f, val vitE: Float = 0f,
-        val iodine: Float = 0f, val omega3: Float = 0f, val omega9: Float = 0f
+        val iodine: Float = 0f, val omega3: Float = 0f, val omega6: Float = 0f, val omega9: Float = 0f
     )
 
     private val rawIngredientsDb: List<Pair<List<String>, RawProfile>> = listOf(
@@ -438,14 +438,14 @@ class ProductParser(private val context: Context) {
 
         var salt = 0f; var ca = 0f; var fe = 0f; var mg = 0f; var k = 0f; var p = 0f
         var vitC = 0f; var vitA = 0f; var vitD = 0f; var vitB1 = 0f; var vitB2 = 0f; var vitB6 = 0f; var vitB12 = 0f; var vitE = 0f
-        var iodine = 0f; var omega3 = 0f; var omega9 = 0f
+        var iodine = 0f; var omega3 = 0f; var omega6 = 0f; var omega9 = 0f
 
         for ((prof, w) in weightedIngredients) {
             salt += prof.salt * w; ca += prof.ca * w; fe += prof.fe * w; mg += prof.mg * w
             k += prof.k * w; p += prof.p * w; vitC += prof.vitC * w; vitA += prof.vitA * w; vitD += prof.vitD * w
             vitB1 += prof.vitB1 * w; vitB2 += prof.vitB2 * w; vitB6 += prof.vitB6 * w
             vitB12 += prof.vitB12 * w; vitE += prof.vitE * w
-            iodine += prof.iodine * w; omega3 += prof.omega3 * w; omega9 += prof.omega9 * w
+            iodine += prof.iodine * w; omega3 += prof.omega3 * w; omega6 += prof.omega6 * w; omega9 += prof.omega9 * w
         }
 
         fun r1(v: Float) = (v * 10f).roundToInt() / 10f
@@ -467,6 +467,7 @@ class ProductParser(private val context: Context) {
         if (r1(vitE) >= 0.5f) out.add(NutrientItem("E", r1(vitE), "мг"))
         if (r1(iodine) >= 3f) out.add(NutrientItem("I", r1(iodine), "мкг"))
         if (r2(omega3) >= 0.05f) out.add(NutrientItem("Омега3", r2(omega3), "г"))
+        if (r1(omega6) >= 0.5f) out.add(NutrientItem("Омега6", r1(omega6), "г"))
         if (r1(omega9) >= 0.5f) out.add(NutrientItem("Омега9", r1(omega9), "г"))
         return out
     }
