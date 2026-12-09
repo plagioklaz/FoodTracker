@@ -1445,6 +1445,14 @@ fun ProductEditorDialog(
     var fiber100 by remember { mutableStateOf(prefilledData?.fiber?.toString() ?: product?.fiberPer100?.takeIf { it > 0f }?.toString() ?: "") }
     var portionGrams by remember { mutableStateOf(prefilledData?.weightGrams?.toString() ?: product?.portionWeightGrams?.toString() ?: "") }
     var isSupplementPieces by remember { mutableStateOf(product?.isPieces ?: false) }
+    var isLiquidDrops by remember {
+        mutableStateOf(
+            try {
+                product?.recipeJson?.contains("\"isDrops\":true") == true ||
+                    (product?.recipeJson?.contains("isDrops") == true && org.json.JSONObject(product.recipeJson).optBoolean("isDrops", false))
+            } catch (_: Exception) { false }
+        )
+    }
     var labelServingCountText by remember {
         mutableStateOf(
             try {
@@ -1917,7 +1925,7 @@ fun ProductEditorDialog(
                     OutlinedTextField(
                         value = portionGrams,
                         onValueChange = { portionGrams = it },
-                        label = { Text(if (isSupplementPieces) "Один приём (шт.)" else "Порция (г)", fontSize = 12.sp) },
+                        label = { Text(if (isSupplementPieces) (if (isLiquidDrops) "Один приём (капель)" else "Один приём (шт.)") else "Порция (г)", fontSize = 12.sp) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
@@ -1938,8 +1946,11 @@ fun ProductEditorDialog(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("БАД (капсулы / таблетки / капли)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    if (isSupplementPieces) "Активные вещества вводятся НА 1 ПОРЦИЮ с этикетки, а ваш приём задаётся в шт."
-                                    else "Обычный продукт: нутриенты и порция задаются на 100 г",
+                                    when {
+                                        isSupplementPieces && isLiquidDrops -> "Укажите капель в 1 мл и концентрацию активного вещества на 1 мл с флакона"
+                                        isSupplementPieces -> "Активные вещества вводятся НА 1 ПОРЦИЮ с этикетки, а ваш приём задаётся в шт."
+                                        else -> "Обычный продукт: нутриенты и порция задаются на 100 г"
+                                    },
                                     fontSize = 10.sp,
                                     color = Color.DarkGray,
                                     lineHeight = 13.sp
@@ -1952,10 +1963,67 @@ fun ProductEditorDialog(
                         }
 
                         if (isSupplementPieces) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                val typeBorder = BorderStroke(1.dp, Color(0xFF9E9E9E))
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = typeBorder,
+                                    color = if (!isLiquidDrops) Color(0xFFC8E6C9) else Color.Transparent,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(32.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            if (isLiquidDrops) {
+                                                isLiquidDrops = false
+                                                labelServingCountText = "1"
+                                            }
+                                        }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "Капсулы / табл.",
+                                            fontSize = 11.sp,
+                                            fontWeight = if (!isLiquidDrops) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (!isLiquidDrops) Color(0xFF1B5E20) else MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = typeBorder,
+                                    color = if (isLiquidDrops) Color(0xFFC8E6C9) else Color.Transparent,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(32.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            if (!isLiquidDrops) {
+                                                isLiquidDrops = true
+                                                if (labelServingCountText == "1") labelServingCountText = "40"
+                                            }
+                                        }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "Капли (раствор)",
+                                            fontSize = 11.sp,
+                                            fontWeight = if (isLiquidDrops) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (isLiquidDrops) Color(0xFF1B5E20) else MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                            }
+
                             OutlinedTextField(
                                 value = labelServingCountText,
                                 onValueChange = { labelServingCountText = it },
-                                label = { Text("Размер порции (шт. / капсул / капель)", fontSize = 11.sp) },
+                                label = {
+                                    Text(
+                                        text = if (isLiquidDrops) "Капель в 1 мл (с инструкции, напр. 40)" else "Размер порции с этикетки (шт. / капсул)",
+                                        fontSize = 11.sp
+                                    )
+                                },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
@@ -2104,7 +2172,11 @@ fun ProductEditorDialog(
                 ) {
                     Column {
                         Text(
-                            text = if (isSupplementPieces) "Активные вещества в порции:" else "Нутриенты (на 100 г):",
+                            text = when {
+                                isSupplementPieces && isLiquidDrops -> "Концентрация в 1 мл (с флакона):"
+                                isSupplementPieces -> "Активные вещества в порции:"
+                                else -> "Нутриенты (на 100 г):"
+                            },
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -2292,12 +2364,12 @@ fun ProductEditorDialog(
                                         fontWeight = FontWeight.Bold,
                                         color = Color(0xFF1B5E20)
                                     )
+                                    val unitWord = if (isLiquidDrops) "кап." else "шт."
+                                    val rawPerPieceStr = String.format(Locale.US, "%.4f", perPieceRaw).trimEnd('0').trimEnd('.')
+                                    val effPerPieceStr = String.format(Locale.US, "%.4f", perPieceEffective).trimEnd('0').trimEnd('.')
+                                    val bioSuffix = if (useBio && formFactor < 0.99f) " (усв. $effPerPieceStr)" else ""
                                     Text(
-                                        text = String.format(
-                                            Locale.US,
-                                            "В 1 шт.: %.2f %s${if (useBio && formFactor < 0.99f) " (усв. %.2f)" else ""} • Ваша норма: %.1f %s",
-                                            perPieceRaw, firstActive.unit, perPieceEffective, normInItemUnit, firstActive.unit
-                                        ),
+                                        text = "В 1 $unitWord: $rawPerPieceStr ${firstActive.unit}$bioSuffix • Ваша норма: ${String.format(Locale.US, "%.1f", normInItemUnit)} ${firstActive.unit}",
                                         fontSize = 11.sp,
                                         color = Color(0xFF2E7D32)
                                     )
@@ -2307,7 +2379,7 @@ fun ProductEditorDialog(
                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                                     ) {
                                         Text(
-                                            text = "Установить один приём: $recommendedPieces шт. (закроет 100% нормы)",
+                                            text = "Установить один приём: $recommendedPieces $unitWord (закроет 100% нормы)",
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold
                                         )
@@ -2343,6 +2415,7 @@ fun ProductEditorDialog(
                             }
                             if (isSupplementPieces) {
                                 metaObj.put("labelServingCount", srvCnt.toDouble())
+                                metaObj.put("isDrops", isLiquidDrops)
                             }
                             val finalRecipeJson = if (metaObj.length() > 0) metaObj.toString() else ""
 
