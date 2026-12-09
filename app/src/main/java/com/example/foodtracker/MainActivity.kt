@@ -1294,7 +1294,7 @@ fun AddConsumptionDialog(
                                     val nextStr = formatCleanWeight(nextW)
                                     gramsField = TextFieldValue(nextStr, TextRange(nextStr.length))
                                 },
-                                label = { Text("+ Порция ($pStr${if (product.isPieces) " шт." else "г"})") }
+                                label = { Text(if (product.isPieces) "+ Приём ($pStr шт.)" else "+ Порция (${pStr}г)") }
                             )
                             if (portionTaps > 0) {
                                 Spacer(Modifier.width(6.dp))
@@ -1917,7 +1917,7 @@ fun ProductEditorDialog(
                     OutlinedTextField(
                         value = portionGrams,
                         onValueChange = { portionGrams = it },
-                        label = { Text(if (isSupplementPieces) "Моя порция (шт.)" else "Порция (г)", fontSize = 12.sp) },
+                        label = { Text(if (isSupplementPieces) "Один приём (шт.)" else "Порция (г)", fontSize = 12.sp) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
@@ -1938,7 +1938,7 @@ fun ProductEditorDialog(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("БАД (капсулы / таблетки / капли)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    if (isSupplementPieces) "Активные вещества ниже вводятся НА 1 ПОРЦИЮ с этикетки, а порция задаётся в шт."
+                                    if (isSupplementPieces) "Активные вещества вводятся НА 1 ПОРЦИЮ с этикетки, а ваш приём задаётся в шт."
                                     else "Обычный продукт: нутриенты и порция задаются на 100 г",
                                     fontSize = 10.sp,
                                     color = Color.DarkGray,
@@ -1955,7 +1955,7 @@ fun ProductEditorDialog(
                             OutlinedTextField(
                                 value = labelServingCountText,
                                 onValueChange = { labelServingCountText = it },
-                                label = { Text("Порция с этикетки (шт. / капсул / капель)", fontSize = 11.sp) },
+                                label = { Text("Размер порции (шт. / капсул / капель)", fontSize = 11.sp) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
@@ -1996,7 +1996,8 @@ fun ProductEditorDialog(
 
                 Spacer(Modifier.height(10.dp))
 
-                // Блок рецепта (сложное блюдо из простых продуктов базы с учётом уварки/выпечки)
+                // Блок рецепта (скрываем для БАДов)
+                if (!isSupplementPieces) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
@@ -2091,6 +2092,7 @@ fun ProductEditorDialog(
                         }
                     }
                 }
+                }
 
                 Spacer(Modifier.height(10.dp))
 
@@ -2101,16 +2103,15 @@ fun ProductEditorDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        val srvLbl = labelServingCountText.replace(",", ".").toFloatOrNull()?.takeIf { it > 0f }?.let { formatCleanWeight(it) } ?: "1"
                         Text(
-                            text = if (isSupplementPieces) "Активные вещества (в $srvLbl шт. с этикетки):" else "Нутриенты (на 100 г):",
+                            text = if (isSupplementPieces) "Активные вещества в порции:" else "Нутриенты (на 100 г):",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text("1 г = 1 000 мг = 1 000 000 мкг", fontSize = 10.sp, color = Color.Gray)
                     }
                     Row {
-                        if (name.isNotBlank()) {
+                        if (name.isNotBlank() && !isSupplementPieces) {
                             TextButton(
                                 onClick = {
                                     val guessed = parser.calculateRecipeNutrients(name)
@@ -2306,7 +2307,7 @@ fun ProductEditorDialog(
                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                                     ) {
                                         Text(
-                                            text = "Установить порцию: $recommendedPieces шт. (закроет 100% нормы)",
+                                            text = "Установить один приём: $recommendedPieces шт. (закроет 100% нормы)",
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold
                                         )
