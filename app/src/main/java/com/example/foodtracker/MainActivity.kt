@@ -2369,7 +2369,7 @@ fun ProductEditorDialog(
                                     val effPerPieceStr = String.format(Locale.US, "%.4f", perPieceEffective).trimEnd('0').trimEnd('.')
                                     val bioSuffix = if (useBio && formFactor < 0.99f) " (усв. $effPerPieceStr)" else ""
                                     Text(
-                                        text = "В 1 $unitWord: $rawPerPieceStr ${firstActive.unit}$bioSuffix • Ваша норма: ${String.format(Locale.US, "%.1f", normInItemUnit)} ${firstActive.unit}",
+                                        text = "В 1 $unitWord: $rawPerPieceStr ${firstActive.unit}$bioSuffix • Ваша норма: ${formatCleanWeight(normObj.dailyNorm)} ${normObj.unit}",
                                         fontSize = 11.sp,
                                         color = Color(0xFF2E7D32)
                                     )
