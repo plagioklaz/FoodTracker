@@ -3273,6 +3273,7 @@ fun PinnedPhotoGrid(
     val localList = remember(items) { mutableStateListOf<Product>().apply { addAll(items) } }
     var draggedId by remember { mutableStateOf<Int?>(null) }
     var dragOffset by remember { mutableStateOf(Offset.Zero) }
+    var hoverTargetId by remember { mutableStateOf<Int?>(null) }
     val itemCenters = remember { mutableStateMapOf<Int, Offset>() }
 
     FlowRow(
@@ -3283,89 +3284,114 @@ fun PinnedPhotoGrid(
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         localList.forEach { prod ->
-            val isDragging = draggedId == prod.id
-            Box(
-                modifier = Modifier
-                    .size(74.dp)
-                    .zIndex(if (isDragging) 10f else 0f)
-                    .onGloballyPositioned { coords ->
-                        val pos = coords.positionInParent()
-                        itemCenters[prod.id] = Offset(
-                            pos.x + coords.size.width / 2f,
-                            pos.y + coords.size.height / 2f
-                        )
-                    }
-                    .graphicsLayer {
-                        if (isDragging) {
-                            translationX = dragOffset.x
-                            translationY = dragOffset.y
-                            scaleX = 1.08f
-                            scaleY = 1.08f
-                            shadowElevation = 10f
+            key(prod.id) {
+                val isDragging = draggedId == prod.id
+                val isHovered = hoverTargetId == prod.id && !isDragging
+                Box(
+                    modifier = Modifier
+                        .size(74.dp)
+                        .zIndex(if (isDragging) 10f else 0f)
+                        .onGloballyPositioned { coords ->
+                            if (!isDragging) {
+                                val pos = coords.positionInParent()
+                                itemCenters[prod.id] = Offset(
+                                    pos.x + coords.size.width / 2f,
+                                    pos.y + coords.size.height / 2f
+                                )
+                            }
                         }
-                    }
-                    .clip(RoundedCornerShape(8.dp))
-                    .border(
-                        width = if (isDragging) 2.dp else 1.dp,
-                        color = if (isDragging) MaterialTheme.colorScheme.primary else Color.LightGray.copy(alpha = 0.6f),
-                        shape = RoundedCornerShape(8.dp)
-                    )
-                    .background(Color(0xFFE0E0E0))
-                    .pointerInput(prod.id) {
-                        detectDragGesturesAfterLongPress(
-                            onDragStart = {
-                                draggedId = prod.id
-                                dragOffset = Offset.Zero
+                        .graphicsLayer {
+                            if (isDragging) {
+                                translationX = dragOffset.x
+                                translationY = dragOffset.y
+                                scaleX = 1.08f
+                                scaleY = 1.08f
+                                shadowElevation = 12f
+                            } else if (isHovered) {
+                                scaleX = 0.92f
+                                scaleY = 0.92f
+                            }
+                        }
+                        .clip(RoundedCornerShape(8.dp))
+                        .border(
+                            width = when {
+                                isDragging || isHovered -> 2.5.dp
+                                else -> 1.dp
                             },
-                            onDrag = { change, dragAmount ->
-                                change.consume()
-                                dragOffset += dragAmount
-                                val currentCenter = itemCenters[prod.id]
-                                if (currentCenter != null) {
-                                    val movedCenter = currentCenter + dragOffset
-                                    val currentIndex = localList.indexOfFirst { it.id == prod.id }
-                                    if (currentIndex != -1) {
-                                        val targetEntry = itemCenters.entries.firstOrNull { (otherId, otherCenter) ->
-                                            otherId != prod.id &&
-                                                kotlin.math.abs(movedCenter.x - otherCenter.x) < 42f &&
-                                                kotlin.math.abs(movedCenter.y - otherCenter.y) < 42f
-                                        }
-                                        if (targetEntry != null) {
-                                            val targetIndex = localList.indexOfFirst { it.id == targetEntry.key }
-                                            if (targetIndex != -1 && targetIndex != currentIndex) {
-                                                val movedItem = localList.removeAt(currentIndex)
-                                                localList.add(targetIndex, movedItem)
-                                                dragOffset = Offset.Zero
+                            color = when {
+                                isDragging -> MaterialTheme.colorScheme.primary
+                                isHovered -> Color(0xFF2E7D32)
+                                else -> Color.LightGray.copy(alpha = 0.6f)
+                            },
+                            shape = RoundedCornerShape(8.dp)
+                        )
+                        .background(Color(0xFFE0E0E0))
+                        .pointerInput(prod.id) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = {
+                                    draggedId = prod.id
+                                    dragOffset = Offset.Zero
+                                    hoverTargetId = null
+                                },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    dragOffset += dragAmount
+                                    val startCenter = itemCenters[prod.id]
+                                    if (startCenter != null) {
+                                        val movedCenter = startCenter + dragOffset
+                                        // Ищем ближайшую ячейку, над которой находится центр перетаскиваемой плитки
+                                        val nearest = itemCenters.entries
+                                            .filter { it.key != prod.id }
+                                            .minByOrNull { (_, c) ->
+                                                val dx = movedCenter.x - c.x
+                                                val dy = movedCenter.y - c.y
+                                                dx * dx + dy * dy
                                             }
+                                        hoverTargetId = if (nearest != null &&
+                                            kotlin.math.abs(movedCenter.x - nearest.value.x) < 55f &&
+                                            kotlin.math.abs(movedCenter.y - nearest.value.y) < 55f
+                                        ) {
+                                            nearest.key
+                                        } else {
+                                            null
                                         }
                                     }
+                                },
+                                onDragEnd = {
+                                    val targetId = hoverTargetId
+                                    val fromIdx = localList.indexOfFirst { it.id == prod.id }
+                                    val toIdx = if (targetId != null) localList.indexOfFirst { it.id == targetId } else -1
+                                    if (fromIdx != -1 && toIdx != -1 && fromIdx != toIdx) {
+                                        val movedItem = localList.removeAt(fromIdx)
+                                        localList.add(toIdx, movedItem)
+                                        onReorder(localList.toList())
+                                    }
+                                    draggedId = null
+                                    hoverTargetId = null
+                                    dragOffset = Offset.Zero
+                                },
+                                onDragCancel = {
+                                    draggedId = null
+                                    hoverTargetId = null
+                                    dragOffset = Offset.Zero
                                 }
-                            },
-                            onDragEnd = {
-                                draggedId = null
-                                dragOffset = Offset.Zero
-                                onReorder(localList.toList())
-                            },
-                            onDragCancel = {
-                                draggedId = null
-                                dragOffset = Offset.Zero
-                            }
+                            )
+                        }
+                        .clickable {
+                            if (draggedId == null) onSelectToEat(prod)
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (prod.photoPath != null && File(prod.photoPath).exists()) {
+                        AsyncImage(
+                            model = File(prod.photoPath),
+                            contentDescription = prod.name,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
                         )
+                    } else {
+                        Icon(Icons.Default.Fastfood, contentDescription = prod.name, tint = Color.White, modifier = Modifier.size(28.dp))
                     }
-                    .clickable {
-                        if (draggedId == null) onSelectToEat(prod)
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                if (prod.photoPath != null && File(prod.photoPath).exists()) {
-                    AsyncImage(
-                        model = File(prod.photoPath),
-                        contentDescription = prod.name,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop
-                    )
-                } else {
-                    Icon(Icons.Default.Fastfood, contentDescription = prod.name, tint = Color.White, modifier = Modifier.size(28.dp))
                 }
             }
         }
