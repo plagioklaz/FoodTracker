@@ -3272,111 +3272,100 @@ fun PinnedPhotoGrid(
 ) {
     val localList = remember(items) { mutableStateListOf<Product>().apply { addAll(items) } }
     var draggedId by remember { mutableStateOf<Int?>(null) }
-    var dragOffset by remember { mutableStateOf(Offset.Zero) }
-    var hoverTargetId by remember { mutableStateOf<Int?>(null) }
-    val itemCenters = remember { mutableStateMapOf<Int, Offset>() }
+    var pointerPos by remember { mutableStateOf(Offset.Zero) }
+    var grabOffsetInItem by remember { mutableStateOf(Offset.Zero) }
+    val itemBounds = remember { mutableStateMapOf<Int, Pair<Offset, Offset>>() } // id -> (topLeft, size)
 
     FlowRow(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .pointerInput(Unit) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { startOffset ->
+                        val hit = itemBounds.entries.firstOrNull { (_, bounds) ->
+                            val (tl, sz) = bounds
+                            startOffset.x in tl.x..(tl.x + sz.x) &&
+                                startOffset.y in tl.y..(tl.y + sz.y)
+                        }
+                        if (hit != null) {
+                            draggedId = hit.key
+                            pointerPos = startOffset
+                            grabOffsetInItem = startOffset - hit.value.first
+                        }
+                    },
+                    onDrag = { change, dragAmount ->
+                        val activeId = draggedId ?: return@detectDragGesturesAfterLongPress
+                        change.consume()
+                        pointerPos += dragAmount
+
+                        val currentIndex = localList.indexOfFirst { it.id == activeId }
+                        if (currentIndex == -1 || itemBounds.isEmpty()) return@detectDragGesturesAfterLongPress
+
+                        // Находим ближайшую плитку в сетке (в любой строке, включая промежутки и края)
+                        val nearestEntry = itemBounds.entries.minByOrNull { (_, bounds) ->
+                            val center = Offset(
+                                bounds.first.x + bounds.second.x / 2f,
+                                bounds.first.y + bounds.second.y / 2f
+                            )
+                            val dx = pointerPos.x - center.x
+                            val dy = pointerPos.y - center.y
+                            dx * dx + dy * dy
+                        } ?: return@detectDragGesturesAfterLongPress
+
+                        val nearestIdx = localList.indexOfFirst { it.id == nearestEntry.key }
+                        if (nearestIdx != -1 && nearestIdx != currentIndex) {
+                            val movedItem = localList.removeAt(currentIndex)
+                            localList.add(nearestIdx, movedItem)
+                        }
+                    },
+                    onDragEnd = {
+                        if (draggedId != null) {
+                            draggedId = null
+                            onReorder(localList.toList())
+                        }
+                    },
+                    onDragCancel = {
+                        draggedId = null
+                    }
+                )
+            },
         horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         localList.forEach { prod ->
             key(prod.id) {
                 val isDragging = draggedId == prod.id
-                val isHovered = hoverTargetId == prod.id && !isDragging
+                val bounds = itemBounds[prod.id]
                 Box(
                     modifier = Modifier
                         .size(74.dp)
                         .zIndex(if (isDragging) 10f else 0f)
                         .onGloballyPositioned { coords ->
-                            if (!isDragging) {
-                                val pos = coords.positionInParent()
-                                itemCenters[prod.id] = Offset(
-                                    pos.x + coords.size.width / 2f,
-                                    pos.y + coords.size.height / 2f
-                                )
-                            }
+                            val pos = coords.positionInParent()
+                            itemBounds[prod.id] = pos to Offset(
+                                coords.size.width.toFloat(),
+                                coords.size.height.toFloat()
+                            )
                         }
                         .graphicsLayer {
-                            if (isDragging) {
-                                translationX = dragOffset.x
-                                translationY = dragOffset.y
-                                scaleX = 1.08f
-                                scaleY = 1.08f
-                                shadowElevation = 12f
-                            } else if (isHovered) {
-                                scaleX = 0.92f
-                                scaleY = 0.92f
+                            if (isDragging && bounds != null) {
+                                // Плитка следует точно за пальцем в координатах сетки, даже когда ячейки перестраиваются
+                                translationX = pointerPos.x - grabOffsetInItem.x - bounds.first.x
+                                translationY = pointerPos.y - grabOffsetInItem.y - bounds.first.y
+                                scaleX = 1.10f
+                                scaleY = 1.10f
+                                alpha = 0.92f
+                                shadowElevation = 14f
                             }
                         }
                         .clip(RoundedCornerShape(8.dp))
                         .border(
-                            width = when {
-                                isDragging || isHovered -> 2.5.dp
-                                else -> 1.dp
-                            },
-                            color = when {
-                                isDragging -> MaterialTheme.colorScheme.primary
-                                isHovered -> Color(0xFF2E7D32)
-                                else -> Color.LightGray.copy(alpha = 0.6f)
-                            },
+                            width = if (isDragging) 2.5.dp else 1.dp,
+                            color = if (isDragging) MaterialTheme.colorScheme.primary else Color.LightGray.copy(alpha = 0.6f),
                             shape = RoundedCornerShape(8.dp)
                         )
                         .background(Color(0xFFE0E0E0))
-                        .pointerInput(prod.id) {
-                            detectDragGesturesAfterLongPress(
-                                onDragStart = {
-                                    draggedId = prod.id
-                                    dragOffset = Offset.Zero
-                                    hoverTargetId = null
-                                },
-                                onDrag = { change, dragAmount ->
-                                    change.consume()
-                                    dragOffset += dragAmount
-                                    val startCenter = itemCenters[prod.id]
-                                    if (startCenter != null) {
-                                        val movedCenter = startCenter + dragOffset
-                                        // Ищем ближайшую ячейку, над которой находится центр перетаскиваемой плитки
-                                        val nearest = itemCenters.entries
-                                            .filter { it.key != prod.id }
-                                            .minByOrNull { (_, c) ->
-                                                val dx = movedCenter.x - c.x
-                                                val dy = movedCenter.y - c.y
-                                                dx * dx + dy * dy
-                                            }
-                                        hoverTargetId = if (nearest != null &&
-                                            kotlin.math.abs(movedCenter.x - nearest.value.x) < 55f &&
-                                            kotlin.math.abs(movedCenter.y - nearest.value.y) < 55f
-                                        ) {
-                                            nearest.key
-                                        } else {
-                                            null
-                                        }
-                                    }
-                                },
-                                onDragEnd = {
-                                    val targetId = hoverTargetId
-                                    val fromIdx = localList.indexOfFirst { it.id == prod.id }
-                                    val toIdx = if (targetId != null) localList.indexOfFirst { it.id == targetId } else -1
-                                    if (fromIdx != -1 && toIdx != -1 && fromIdx != toIdx) {
-                                        val movedItem = localList.removeAt(fromIdx)
-                                        localList.add(toIdx, movedItem)
-                                        onReorder(localList.toList())
-                                    }
-                                    draggedId = null
-                                    hoverTargetId = null
-                                    dragOffset = Offset.Zero
-                                },
-                                onDragCancel = {
-                                    draggedId = null
-                                    hoverTargetId = null
-                                    dragOffset = Offset.Zero
-                                }
-                            )
-                        }
                         .clickable {
                             if (draggedId == null) onSelectToEat(prod)
                         },
