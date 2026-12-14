@@ -264,7 +264,7 @@ class ProductParser(private val context: Context) {
     }
     private data class RawProfile(
         val fiber: Float = 0f, val salt: Float = 0f, val ca: Float = 0f, val fe: Float = 0f, val mg: Float = 0f,
-        val k: Float = 0f, val p: Float = 0f, val vitC: Float = 0f, val vitA: Float = 0f, val vitD: Float = 0f,
+        val k: Float = 0f, val p: Float = 0f, val zn: Float = 0f, val vitC: Float = 0f, val vitA: Float = 0f, val vitD: Float = 0f,
         val vitB1: Float = 0f, val vitB2: Float = 0f, val vitB6: Float = 0f, val vitB12: Float = 0f, val vitE: Float = 0f,
         val iodine: Float = 0f, val omega3: Float = 0f, val omega6: Float = 0f, val omega9: Float = 0f
     )
@@ -318,6 +318,7 @@ class ProductParser(private val context: Context) {
         listOf("сыр") to RawProfile(salt = 1.8f, ca = 780f, fe = 0.7f, mg = 35f, k = 100f, p = 500f, vitD = 0.6f, vitB2 = 0.35f, vitB12 = 1.5f, iodine = 28f, omega3 = 0.25f),
         listOf("молок", "сливки", "кефир", "йогурт", "ряженк", "сметан") to RawProfile(salt = 0.12f, ca = 120f, fe = 0.1f, mg = 14f, k = 146f, p = 92f, vitB2 = 0.15f, vitB12 = 0.4f, iodine = 16f),
         listOf("яйц", "меланж", "яичн") to RawProfile(salt = 0.35f, ca = 55f, fe = 2.5f, mg = 12f, k = 140f, p = 192f, vitD = 2.2f, vitB2 = 0.44f, vitB12 = 1.1f, iodine = 24f, omega3 = 0.15f),
+        listOf("куриные сердеч", "сердечки курин", "сердце курин", "куриное сердц", "сердца курин", "сердечки цыпл", "сердце цыпл", "сердце индейк", "сердечки индейк") to RawProfile(salt = 0.21f, ca = 12f, fe = 5.9f, mg = 20f, k = 176f, p = 178f, zn = 3.0f, vitB1 = 0.15f, vitB2 = 0.74f, vitB6 = 0.36f, vitB12 = 7.3f, omega3 = 0.10f),
         listOf("куриная грудк", "грудка курин", "филе грудк", "филе курин", "грудка цыпл", "филе цыпл") to RawProfile(salt = 0.16f, ca = 11f, fe = 0.8f, mg = 29f, k = 334f, p = 213f, vitB1 = 0.07f, vitB2 = 0.11f, vitB6 = 0.80f, vitB12 = 0.34f, omega3 = 0.04f),
         listOf("индейк", "филе индейк", "грудка индейк") to RawProfile(salt = 0.17f, ca = 14f, fe = 1.3f, mg = 28f, k = 290f, p = 215f, vitB1 = 0.06f, vitB2 = 0.14f, vitB6 = 0.54f, vitB12 = 0.40f, omega3 = 0.05f),
         listOf("куриц", "цыпл", "бедро курин", "голень курин", "окороч", "крыл") to RawProfile(salt = 0.19f, ca = 12f, fe = 1.4f, mg = 23f, k = 240f, p = 180f, vitB1 = 0.08f, vitB2 = 0.22f, vitB6 = 0.38f, vitB12 = 0.45f, omega3 = 0.06f),
@@ -436,13 +437,13 @@ class ProductParser(private val context: Context) {
         val weightedIngredients = resolveWeightedIngredients(name, compositionText)
         if (weightedIngredients.isEmpty()) return emptyList()
 
-        var salt = 0f; var ca = 0f; var fe = 0f; var mg = 0f; var k = 0f; var p = 0f
+        var salt = 0f; var ca = 0f; var fe = 0f; var mg = 0f; var k = 0f; var p = 0f; var zn = 0f
         var vitC = 0f; var vitA = 0f; var vitD = 0f; var vitB1 = 0f; var vitB2 = 0f; var vitB6 = 0f; var vitB12 = 0f; var vitE = 0f
         var iodine = 0f; var omega3 = 0f; var omega6 = 0f; var omega9 = 0f
 
         for ((prof, w) in weightedIngredients) {
             salt += prof.salt * w; ca += prof.ca * w; fe += prof.fe * w; mg += prof.mg * w
-            k += prof.k * w; p += prof.p * w; vitC += prof.vitC * w; vitA += prof.vitA * w; vitD += prof.vitD * w
+            k += prof.k * w; p += prof.p * w; zn += prof.zn * w; vitC += prof.vitC * w; vitA += prof.vitA * w; vitD += prof.vitD * w
             vitB1 += prof.vitB1 * w; vitB2 += prof.vitB2 * w; vitB6 += prof.vitB6 * w
             vitB12 += prof.vitB12 * w; vitE += prof.vitE * w
             iodine += prof.iodine * w; omega3 += prof.omega3 * w; omega6 += prof.omega6 * w; omega9 += prof.omega9 * w
@@ -458,6 +459,7 @@ class ProductParser(private val context: Context) {
         if (r1(mg) >= 15f) out.add(NutrientItem("Mg", r1(mg), "мг"))
         if (r1(k) >= 100f) out.add(NutrientItem("K", r1(k), "мг"))
         if (r1(p) >= 50f) out.add(NutrientItem("P", r1(p), "мг"))
+        if (r1(zn) >= 0.5f) out.add(NutrientItem("Zn", r1(zn), "мг"))
         if (r1(vitC) >= 3f) out.add(NutrientItem("C", r1(vitC), "мг"))
         if (r1(vitD) >= 0.5f) out.add(NutrientItem("D", r1(vitD), "мкг"))
         if (r2(vitB1) >= 0.05f) out.add(NutrientItem("B1", r2(vitB1), "мг"))

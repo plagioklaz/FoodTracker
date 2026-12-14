@@ -37,6 +37,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -63,6 +64,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import kotlinx.coroutines.delay
@@ -1344,7 +1346,11 @@ fun AddConsumptionDialog(
                         } else 0
                     },
                     label = { Text(if (product.isPieces) "Количество (шт. / капсул / капель)" else "Вес (граммы)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = {
+                        val g = gramsField.text.replace(",", ".").toFloatOrNull() ?: 0f
+                        if (g > 0f) onConfirm(g)
+                    }),
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1451,7 +1457,11 @@ fun EditDiaryEntryDialog(
                         } else 0
                     },
                     label = { Text(if (item.product.isPieces) "Принято (шт. / капсул / капель)" else "Съедено (граммы)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = {
+                        val g = gramsField.text.replace(",", ".").toFloatOrNull() ?: 0f
+                        if (g > 0f) onConfirm(g)
+                    }),
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -3148,7 +3158,11 @@ fun QuickCaloriesDialog(
                     value = kcalText,
                     onValueChange = { kcalText = it },
                     label = { Text("Калории (ккал)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = {
+                        val k = kcalText.replace(",", ".").toFloatOrNull() ?: 0f
+                        if (k > 0f) onConfirm(k, noteText)
+                    }),
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
