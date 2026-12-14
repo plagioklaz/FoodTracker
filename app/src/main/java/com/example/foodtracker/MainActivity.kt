@@ -1411,6 +1411,7 @@ fun AddConsumptionDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EditDiaryEntryDialog(
     item: DiaryItemWithProduct,
@@ -1439,13 +1440,104 @@ fun EditDiaryEntryDialog(
         keyboardController?.show()
     }
 
+    val currentWeight = (gramsField.text.replace(",", ".").toFloatOrNull() ?: 0f).coerceAtLeast(0f)
+    val ratio = currentWeight / 100f
+    val calcKcal = item.product.kcalPer100 * ratio
+    val calcProt = item.product.proteinPer100 * ratio
+    val calcFat = item.product.fatPer100 * ratio
+    val calcCarbs = item.product.carbsPer100 * ratio
+    val calcFiber = item.product.fiberPer100 * ratio
+
+    val sortedPortionNutrients = remember(item.product, currentWeight) {
+        fun toGrams(amt: Float, u: String): Double = amt.toDouble() * when (u.trim().lowercase()) {
+            "г", "g", "гр" -> 1.0
+            "мг", "mg" -> 0.001
+            "мкг", "mcg", "ug" -> 0.000001
+            else -> 0.001
+        }
+        item.product.getNutrientsList()
+            .mapNotNull { n ->
+                val scaled = n.amountPer100 * ratio
+                if (scaled <= 0.0001f) null
+                else Triple(n.name, scaled, n.unit.trim().ifBlank { "мг" })
+            }
+            .sortedByDescending { (_, amt, u) -> toGrams(amt, u) }
+            .map { (sym, amt, rawUnit) ->
+                var v = amt
+                var u = rawUnit
+                if (u.equals("мг", ignoreCase = true) && v >= 1000f) {
+                    v /= 1000f; u = "г"
+                } else if (u.equals("мкг", ignoreCase = true) && v >= 1000f) {
+                    v /= 1000f; u = "мг"
+                }
+                val vStr = if (v >= 10f) kotlin.math.round(v).toInt().toString()
+                else String.format(Locale.US, "%.2f", v).trimEnd('0').trimEnd('.')
+                "$sym: $vStr $u"
+            }
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Изменить вес в рационе", fontSize = 18.sp) },
+        title = null,
         text = {
-            Column {
-                Text(item.product.name, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(8.dp))
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                        Text(
+                            text = "Изменить вес в рационе",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = item.product.name,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    if (item.product.photoPath != null && File(item.product.photoPath).exists()) {
+                        AsyncImage(
+                            model = File(item.product.photoPath),
+                            contentDescription = item.product.name,
+                            modifier = Modifier
+                                .size(66.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .border(1.dp, Color.LightGray, RoundedCornerShape(10.dp)),
+                            contentScale = ContentScale.Crop
+                        )
+                    } else if (item.product.usageCount < 0) {
+                        Box(
+                            modifier = Modifier
+                                .size(66.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.secondaryContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Bolt, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(30.dp))
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(66.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFFE0E0E0)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Fastfood, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+
                 OutlinedTextField(
                     value = gramsField,
                     onValueChange = {
@@ -1467,6 +1559,7 @@ fun EditDiaryEntryDialog(
                         .fillMaxWidth()
                         .focusRequester(focusRequester)
                 )
+
                 if (item.product.portionWeightGrams != null && item.product.portionWeightGrams > 0f) {
                     val pW = item.product.portionWeightGrams
                     val pStr = formatCleanWeight(pW)
@@ -1481,7 +1574,7 @@ fun EditDiaryEntryDialog(
                                 val nextStr = formatCleanWeight(nextW)
                                 gramsField = TextFieldValue(nextStr, TextRange(nextStr.length))
                             },
-                            label = { Text("+ Порция ($pStr${if (item.product.isPieces) " шт." else "г"})") }
+                            label = { Text(if (item.product.isPieces) "+ Приём ($pStr шт.)" else "+ Порция (${pStr}г)") }
                         )
                         if (portionTaps > 0) {
                             Spacer(Modifier.width(6.dp))
@@ -1491,6 +1584,58 @@ fun EditDiaryEntryDialog(
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
                             )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                // Блок живого расчёта КБЖУ и нутриентов порции (по убыванию количества)
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = String.format(
+                                Locale.US,
+                                "Итого: %.0f ккал • Б: %.1f г • Ж: %.1f г • У: %.1f г${if (calcFiber > 0.05f) " • Кл: %.1f г" else ""}",
+                                calcKcal, calcProt, calcFat, calcCarbs, calcFiber
+                            ),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            lineHeight = 15.sp
+                        )
+
+                        if (sortedPortionNutrients.isNotEmpty()) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.15f))
+                            Text(
+                                text = "Нутриенты в порции (по убыванию):",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color.DarkGray
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                sortedPortionNutrients.forEach { chipText ->
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+                                    ) {
+                                        Text(
+                                            text = chipText,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
