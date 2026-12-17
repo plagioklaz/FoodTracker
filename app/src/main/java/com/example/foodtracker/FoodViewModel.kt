@@ -819,7 +819,12 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
             val targetUnit = matchedNormObj?.unit?.trim()?.ifBlank { fallbackUnit } ?: fallbackUnit
             val convertedAbsorbed = fromGramsToUnit(absorbedGrams, targetUnit)
             val convertedRaw = fromGramsToUnit(rawGrams, targetUnit)
-            val effectiveDailyNorm = matchedNormObj?.dailyNorm?.let { rawNorm ->
+            val baseDailyNorm = matchedNormObj?.dailyNorm ?: when (sym) {
+                "B3" -> 18f
+                "B9" -> 400f
+                else -> null
+            }
+            val effectiveDailyNorm = baseDailyNorm?.let { rawNorm ->
                 if (useBio) rawNorm * getEffectiveNormFactor(sym) else rawNorm
             }
 
