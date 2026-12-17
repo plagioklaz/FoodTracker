@@ -352,7 +352,9 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
             "E" to (15f to "мг"),
             "B1" to (r1(1.5f * (1f + actBoost)) to "мг"),
             "B2" to (r1(1.8f * (1f + actBoost)) to "мг"),
+            "B3" to (rInt((if (profile.isMale) 18f else 15f) * (1f + actBoost)) to "мг"),
             "B6" to (r1(2.0f * (1f + actBoost)) to "мг"),
+            "B9" to (400f to "мкг"),
             "B12" to (3.0f to "мкг"),
             "Омега3" to (r1(1.2f * (1f + actBoost * 0.5f)) to "г")
         )
@@ -508,7 +510,8 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
             "P" -> 0.65f       // 800 мг -> ~520 мг усвоенного фосфора
             "A" -> 0.75f
             "D", "E", "C" -> 0.80f
-            "B1", "B2", "B6" -> 0.75f
+            "B1", "B2", "B3", "B6" -> 0.75f
+            "B9" -> 0.65f
             "K", "I", "Омега3" -> 0.90f
             "Na", "NaCl", "Омега6", "Омега6", "Омега9" -> 0.95f
             else -> 0.80f
