@@ -83,6 +83,9 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
@@ -365,82 +368,102 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
         }
     }
 
-    // Непрерывный онлайн-движок распознавания речи Google (SpeechRecognizer)
-    DisposableEffect(isVoiceListening) {
-        if (!isVoiceListening) {
+    var showSettingsDialog by remember { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isAppResumed by remember { mutableStateOf(true) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> isAppResumed = true
+                Lifecycle.Event.ON_PAUSE -> isAppResumed = false
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Непрерывный онлайн-движок распознавания речи Google (запускается автоматически после ON_RESUME окна)
+    DisposableEffect(isVoiceListening, isAppResumed, showSettingsDialog) {
+        if (!isVoiceListening || !isAppResumed || showSettingsDialog) {
             onDispose {}
         } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
             onDispose {}
         } else {
-            val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
+            val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+            var recognizer: SpeechRecognizer? = null
+            var stopped = false
+
             val recIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false) // Приоритет онлайн-движка Google
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
             }
-            var stopped = false
 
             fun restartListening() {
                 if (!stopped) {
                     try {
-                        recognizer.startListening(recIntent)
+                        recognizer?.startListening(recIntent)
                     } catch (_: Exception) {}
                 }
             }
 
-            recognizer.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) {}
-                override fun onBeginningOfSpeech() {}
-                override fun onRmsChanged(rmsdB: Float) {}
-                override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() {}
+            // Небольшая задержка 350мс, чтобы окно активности гарантированно получило фокус при старте
+            mainHandler.postDelayed({
+                if (stopped) return@postDelayed
+                val sr = SpeechRecognizer.createSpeechRecognizer(context)
+                recognizer = sr
+                sr.setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) {}
+                    override fun onBeginningOfSpeech() {}
+                    override fun onRmsChanged(rmsdB: Float) {}
+                    override fun onBufferReceived(buffer: ByteArray?) {}
+                    override fun onEndOfSpeech() {}
 
-                override fun onError(error: Int) {
-                    if (!stopped) {
-                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                            restartListening()
-                        }, 300)
+                    override fun onError(error: Int) {
+                        if (!stopped) {
+                            mainHandler.postDelayed({ restartListening() }, 350)
+                        }
                     }
-                }
 
-                override fun onResults(results: Bundle?) {
-                    val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    val bestText = matches?.firstOrNull()
-                    if (!bestText.isNullOrBlank()) {
-                        vm.processVoiceCommand(
-                            rawTranscript = bestText,
-                            onStopListening = {
-                                stopped = true
-                                vm.setVoiceListening(false)
-                            },
-                            onCloseApp = {
-                                stopped = true
-                                vm.setVoiceListening(false)
-                                (context as? Activity)?.finish()
-                            }
-                        )
+                    override fun onResults(results: Bundle?) {
+                        val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        val bestText = matches?.firstOrNull()
+                        if (!bestText.isNullOrBlank()) {
+                            vm.processVoiceCommand(
+                                rawTranscript = bestText,
+                                onStopListening = {
+                                    stopped = true
+                                    vm.setVoiceListening(false)
+                                },
+                                onCloseApp = {
+                                    stopped = true
+                                    vm.setVoiceListening(false)
+                                    (context as? Activity)?.finish()
+                                }
+                            )
+                        }
+                        if (!stopped) {
+                            mainHandler.postDelayed({ restartListening() }, 250)
+                        }
                     }
-                    if (!stopped) {
-                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                            restartListening()
-                        }, 250)
-                    }
-                }
 
-                override fun onPartialResults(partialResults: Bundle?) {}
-                override fun onEvent(eventType: Int, params: Bundle?) {}
-            })
-
-            restartListening()
+                    override fun onPartialResults(partialResults: Bundle?) {}
+                    override fun onEvent(eventType: Int, params: Bundle?) {}
+                })
+                restartListening()
+            }, 350)
 
             onDispose {
                 stopped = true
+                mainHandler.removeCallbacksAndMessages(null)
                 try {
-                    recognizer.stopListening()
-                    recognizer.cancel()
-                    recognizer.destroy()
+                    recognizer?.stopListening()
+                    recognizer?.cancel()
+                    recognizer?.destroy()
                 } catch (_: Exception) {}
             }
         }
@@ -454,7 +477,6 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
     var startCameraImmediately by remember { mutableStateOf(false) }
     var addingToDiaryProduct by remember { mutableStateOf<Product?>(null) }
     var editingDiaryItem by remember { mutableStateOf<DiaryItemWithProduct?>(null) }
-    var showSettingsDialog by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var selectedNutrientDetail by remember { mutableStateOf<DailyNutrientTotal?>(null) }
     var selectedMacroType by remember { mutableStateOf<String?>(null) }

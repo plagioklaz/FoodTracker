@@ -814,6 +814,8 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
                 timeInMillis = _selectedDateMillis.value
                 set(Calendar.HOUR_OF_DAY, now.get(Calendar.HOUR_OF_DAY))
                 set(Calendar.MINUTE, now.get(Calendar.MINUTE))
+                set(Calendar.SECOND, now.get(Calendar.SECOND))
+                set(Calendar.MILLISECOND, now.get(Calendar.MILLISECOND))
             }
             // При 100 ккал на 100 г количество "граммов" численно равно введённым ккал
             dao.insertDiaryEntry(DiaryEntry(productId = prodId, gramsConsumed = kcalAmount, timestamp = target.timeInMillis))
@@ -963,6 +965,8 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
                 timeInMillis = _selectedDateMillis.value
                 set(Calendar.HOUR_OF_DAY, now.get(Calendar.HOUR_OF_DAY))
                 set(Calendar.MINUTE, now.get(Calendar.MINUTE))
+                set(Calendar.SECOND, now.get(Calendar.SECOND))
+                set(Calendar.MILLISECOND, now.get(Calendar.MILLISECOND))
             }
             dao.insertDiaryEntry(DiaryEntry(productId = product.id, gramsConsumed = grams, timestamp = target.timeInMillis))
             dao.incrementUsage(product.id)
