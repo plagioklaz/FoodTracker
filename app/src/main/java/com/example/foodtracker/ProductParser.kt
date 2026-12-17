@@ -434,6 +434,188 @@ class ProductParser(private val context: Context) {
         return (sum * 10f).roundToInt() / 10f
     }
 
+    suspend fun parseOzonOrWbSharedText(sharedText: String): ParsedProductData? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val urlRegex = Regex("""https?://[^\s"'<>]+""")
+        val urlMatch = urlRegex.find(sharedText) ?: return@withContext null
+        val rawUrl = urlMatch.value.trimEnd('.', ',', ')', ']')
+        val lowerUrl = rawUrl.lowercase()
+        val isOzon = lowerUrl.contains("ozon.ru")
+        val isWb = lowerUrl.contains("wildberries.ru") || lowerUrl.contains("wb.ru")
+        if (!isOzon && !isWb) return@withContext null
+
+        val textOutsideUrl = sharedText.replace(rawUrl, " ")
+            .replace("Посмотри, что я нашёл на Ozon!", " ")
+            .replace("Посмотри, какой товар я нашел на Ozon!", " ")
+            .replace("Смотри, что есть на Ozon", " ")
+            .replace("Купить на Ozon", " ")
+            .replace("Wildberries", " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+
+        var title = textOutsideUrl
+        var kcal = 0f; var prot = 0f; var fat = 0f; var carbs = 0f; var fiber = 0f
+        var weightGrams: Float? = null
+        var photoUrl: String? = null
+        var compText = ""
+
+        try {
+            var currentUrl = rawUrl
+            var htmlBody = ""
+            for (hop in 0..4) {
+                val conn = (java.net.URL(currentUrl).openConnection() as java.net.HttpURLConnection).apply {
+                    instanceFollowRedirects = false
+                    connectTimeout = 6000
+                    readTimeout = 7000
+                    setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
+                    setRequestProperty("Accept-Language", "ru-RU,ru;q=0.9")
+                }
+                val code = conn.responseCode
+                if (code in 300..399) {
+                    val loc = conn.getHeaderField("Location") ?: break
+                    currentUrl = if (loc.startsWith("http")) loc else java.net.URL(java.net.URL(currentUrl), loc).toString()
+                } else {
+                    if (code == 200) {
+                        htmlBody = conn.inputStream.bufferedReader().use { it.readText() }
+                    }
+                    break
+                }
+            }
+
+            if (isWb) {
+                val nmId = Regex("""(?:catalog/|nm=)(\d{6,12})""").find(currentUrl)?.groupValues?.get(1)
+                if (nmId != null) {
+                    val wbApiUrl = "https://wb.ru"
+                    val wbConn = (java.net.URL(wbApiUrl).openConnection() as java.net.HttpURLConnection).apply {
+                        connectTimeout = 5000
+                        readTimeout = 6000
+                        setRequestProperty("User-Agent", "Mozilla/5.0")
+                    }
+                    if (wbConn.responseCode == 200) {
+                        val wbJson = org.json.JSONObject(wbConn.inputStream.bufferedReader().use { it.readText() })
+                        val prodObj = wbJson.optJSONObject("data")?.optJSONArray("products")?.optJSONObject(0)
+                        if (prodObj != null) {
+                            val brand = prodObj.optString("brand").trim()
+                            val pName = prodObj.optString("name").trim()
+                            if (pName.isNotBlank()) {
+                                title = if (brand.isNotBlank() && !pName.contains(brand, ignoreCase = true)) "$pName $brand" else pName
+                            }
+                        }
+                    }
+                    val idLong = nmId.toLongOrNull() ?: 0L
+                    val vol = idLong / 100000L
+                    val part = idLong / 1000L
+                    val basketHost = when {
+                        vol <= 143 -> "basket-01.wbbasket.ru"
+                        vol <= 287 -> "basket-02.wbbasket.ru"
+                        vol <= 431 -> "basket-03.wbbasket.ru"
+                        vol <= 719 -> "basket-04.wbbasket.ru"
+                        vol <= 1007 -> "basket-05.wbbasket.ru"
+                        vol <= 1061 -> "basket-06.wbbasket.ru"
+                        vol <= 1115 -> "basket-07.wbbasket.ru"
+                        vol <= 1169 -> "basket-08.wbbasket.ru"
+                        vol <= 1313 -> "basket-09.wbbasket.ru"
+                        vol <= 1601 -> "basket-10.wbbasket.ru"
+                        vol <= 1655 -> "basket-11.wbbasket.ru"
+                        vol <= 1919 -> "basket-12.wbbasket.ru"
+                        vol <= 2045 -> "basket-13.wbbasket.ru"
+                        vol <= 2189 -> "basket-14.wbbasket.ru"
+                        vol <= 2405 -> "basket-15.wbbasket.ru"
+                        vol <= 2621 -> "basket-16.wbbasket.ru"
+                        else -> "basket-17.wbbasket.ru"
+                    }
+                    photoUrl = "https://$basketHost/vol$vol/part$part/$nmId/images/big/1.webp"
+                    val cardJsonUrl = "https://$basketHost/vol$vol/part$part/$nmId/info/ru/card.json"
+                    try {
+                        val cConn = (java.net.URL(cardJsonUrl).openConnection() as java.net.HttpURLConnection).apply {
+                            connectTimeout = 4000
+                            readTimeout = 5000
+                        }
+                        if (cConn.responseCode == 200) {
+                            val cText = cConn.inputStream.bufferedReader().use { it.readText() }
+                            val cObj = org.json.JSONObject(cText)
+                            if (title.isBlank()) title = cObj.optString("imt_name")
+                            compText = cObj.optString("description") + " " + cText
+                        }
+                    } catch (_: Exception) {}
+                }
+            }
+
+            if (htmlBody.isNotBlank()) {
+                val ogTitle = Regex("""property=["']og:title["']\s+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE).find(htmlBody)?.groupValues?.get(1)
+                    ?: Regex("""content=["']([^"']+)["']\s+property=["']og:title["']""", RegexOption.IGNORE_CASE).find(htmlBody)?.groupValues?.get(1)
+                if (!ogTitle.isNullOrBlank()) {
+                    title = ogTitle.replace("купить на OZON по низкой цене", "", ignoreCase = true)
+                        .replace(Regex("""\(\d+\)\s*$"""), "")
+                        .trim()
+                }
+                val ogImg = Regex("""property=["']og:image["']\s+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE).find(htmlBody)?.groupValues?.get(1)
+                    ?: Regex("""content=["']([^"']+)["']\s+property=["']og:image["']""", RegexOption.IGNORE_CASE).find(htmlBody)?.groupValues?.get(1)
+                if (!ogImg.isNullOrBlank()) photoUrl = ogImg
+
+                val plainText = htmlBody.replace(Regex("""<[^>]+>"""), " ").replace(Regex("""\s+"""), " ")
+                compText = plainText
+            }
+
+            val sourceBlob = "$title $compText"
+            Regex("""(\d+(?:[.,]\d+)?)\s*белки""", RegexOption.IGNORE_CASE).find(sourceBlob)?.groupValues?.get(1)?.replace(",", ".")?.toFloatOrNull()?.let { prot = it }
+            Regex("""(\d+(?:[.,]\d+)?)\s*жиры""", RegexOption.IGNORE_CASE).find(sourceBlob)?.groupValues?.get(1)?.replace(",", ".")?.toFloatOrNull()?.let { fat = it }
+            Regex("""(\d+(?:[.,]\d+)?)\s*углеводы""", RegexOption.IGNORE_CASE).find(sourceBlob)?.groupValues?.get(1)?.replace(",", ".")?.toFloatOrNull()?.let { carbs = it }
+            Regex("""(\d+(?:[.,]\d+)?)\s*ккал""", RegexOption.IGNORE_CASE).find(sourceBlob)?.groupValues?.get(1)?.replace(",", ".")?.toFloatOrNull()?.let { kcal = it }
+
+            if (prot == 0f) Regex("""белки[^\d]{0,15}(\d+(?:[.,]\d+)?)""", RegexOption.IGNORE_CASE).find(sourceBlob)?.groupValues?.get(1)?.replace(",", ".")?.toFloatOrNull()?.let { prot = it }
+            if (fat == 0f) Regex("""жиры[^\d]{0,15}(\d+(?:[.,]\d+)?)""", RegexOption.IGNORE_CASE).find(sourceBlob)?.groupValues?.get(1)?.replace(",", ".")?.toFloatOrNull()?.let { fat = it }
+            if (carbs == 0f) Regex("""углеводы[^\d]{0,15}(\d+(?:[.,]\d+)?)""", RegexOption.IGNORE_CASE).find(sourceBlob)?.groupValues?.get(1)?.replace(",", ".")?.toFloatOrNull()?.let { carbs = it }
+            if (kcal == 0f) Regex("""(?:энергетическая ценность|калорийность)[^\d]{0,25}(\d+(?:[.,]\d+)?)""", RegexOption.IGNORE_CASE).find(sourceBlob)?.groupValues?.get(1)?.replace(",", ".")?.toFloatOrNull()?.let { kcal = it }
+
+            val wMatch = Regex("""(\d+(?:[.,]\d+)?)\s*(?:г|гр)\b""", RegexOption.IGNORE_CASE).find(title)
+            if (wMatch != null) {
+                weightGrams = wMatch.groupValues[1].replace(",", ".").toFloatOrNull()
+            }
+        } catch (_: Exception) {}
+
+        var savedPhotoPath: String? = null
+        if (!photoUrl.isNullOrBlank()) {
+            try {
+                val imgConn = (java.net.URL(photoUrl).openConnection() as java.net.HttpURLConnection).apply {
+                    connectTimeout = 5000
+                    readTimeout = 6000
+                    setRequestProperty("User-Agent", "Mozilla/5.0")
+                }
+                if (imgConn.responseCode == 200) {
+                    val bmp = android.graphics.BitmapFactory.decodeStream(imgConn.inputStream)
+                    if (bmp != null) savedPhotoPath = saveBitmapToInternalStorage(bmp)
+                }
+            } catch (_: Exception) {}
+        }
+
+        val finalTitle = title.ifBlank { if (isOzon) "Товар из Ozon" else "Товар из Wildberries" }
+        val guessedNutr = calculateRecipeNutrients(finalTitle, compText)
+        val guessedFiber = calculateRecipeFiber(finalTitle, compText)
+
+        if (kcal == 0f && finalTitle != "Товар из Ozon" && finalTitle != "Товар из Wildberries") {
+            val onlineFallback = lookupProductOnlineByName(finalTitle)
+            if (onlineFallback != null) {
+                kcal = onlineFallback.kcal
+                prot = onlineFallback.protein
+                fat = onlineFallback.fat
+                carbs = onlineFallback.carbs
+                if (fiber == 0f) fiber = onlineFallback.fiber
+            }
+        }
+
+        ParsedProductData(
+            name = finalTitle,
+            kcal = kcal,
+            protein = prot,
+            fat = fat,
+            carbs = carbs,
+            fiber = if (fiber > 0f) fiber else guessedFiber,
+            weightGrams = weightGrams,
+            photoPath = savedPhotoPath,
+            nutrients = guessedNutr
+        )
+    }
+
     suspend fun lookupProductOnlineByName(productName: String): ParsedProductData? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val query = productName.trim()
         if (query.length < 2) return@withContext null

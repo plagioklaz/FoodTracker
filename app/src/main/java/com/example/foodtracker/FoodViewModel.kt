@@ -612,8 +612,77 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
     fun handleSharedText(text: String) {
         viewModelScope.launch {
             _isParsingIncoming.value = true
-            _incomingParsedProduct.value = parser.parseSharedUrl(text)
+            val ozonOrWb = parser.parseOzonOrWbSharedText(text)
+            val parsed = ozonOrWb ?: parser.parseSharedUrl(text)
             _isParsingIncoming.value = false
+            _incomingParsedProduct.value = parsed
+        }
+    }
+
+    fun refreshAllProductsNutrients(onProgress: (Int, Int) -> Unit, onComplete: (Int) -> Unit) {
+        viewModelScope.launch {
+            val allProds = products.value.filter { it.usageCount >= 0 && !it.isPieces }
+            val total = allProds.size
+            var updatedCount = 0
+
+            allProds.forEachIndexed { idx, prod ->
+                onProgress(idx + 1, total)
+                val existingList = prod.getNutrientsList().toMutableList()
+                val existingNames = existingList.map { normalizeNutrientSymbol(it.name).lowercase() }.toMutableSet()
+
+                val guessedLocal = parser.calculateRecipeNutrients(prod.name)
+                val guessedFiber = parser.calculateRecipeFiber(prod.name)
+
+                var changed = false
+
+                for (locItem in guessedLocal) {
+                    val normSym = normalizeNutrientSymbol(locItem.name)
+                    val existingIdx = existingList.indexOfFirst { normalizeNutrientSymbol(it.name).equals(normSym, ignoreCase = true) }
+                    if (existingIdx != -1) {
+                        val oldItem = existingList[existingIdx]
+                        if (kotlin.math.abs(oldItem.amountPer100 - locItem.amountPer100) > 0.01f || oldItem.unit != locItem.unit) {
+                            existingList[existingIdx] = locItem.copy(name = normSym)
+                            changed = true
+                        }
+                    } else {
+                        existingList.add(locItem.copy(name = normSym))
+                        existingNames.add(normSym.lowercase())
+                        changed = true
+                    }
+                }
+
+                if (guessedLocal.size < 4) {
+                    val online = parser.lookupProductOnlineByName(prod.name)
+                    if (online != null) {
+                        for (onlItem in online.nutrients) {
+                            val normSym = normalizeNutrientSymbol(onlItem.name)
+                            if (normSym.lowercase() !in existingNames) {
+                                existingList.add(onlItem.copy(name = normSym))
+                                existingNames.add(normSym.lowercase())
+                                changed = true
+                            }
+                        }
+                    }
+                }
+
+                val newFiber = if (prod.fiberPer100 <= 0f && guessedFiber > 0f) {
+                    changed = true
+                    guessedFiber
+                } else {
+                    prod.fiberPer100
+                }
+
+                if (changed) {
+                    dao.updateProduct(
+                        prod.copy(
+                            fiberPer100 = newFiber,
+                            extraNutrients = Product.nutrientsToJson(existingList)
+                        )
+                    )
+                    updatedCount++
+                }
+            }
+            onComplete(updatedCount)
         }
     }
 

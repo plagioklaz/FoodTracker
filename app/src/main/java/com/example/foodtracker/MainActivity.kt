@@ -2964,6 +2964,8 @@ fun SettingsDialog(
     var birthDateMillis by remember { mutableLongStateOf(savedProfile.birthDateMillis) }
     var showBirthDatePicker by remember { mutableStateOf(false) }
     var showNormsExplanationDialog by remember { mutableStateOf(false) }
+    var isRefreshingDb by remember { mutableStateOf(false) }
+    var refreshProgressText by remember { mutableStateOf<String?>(null) }
     var heightText by remember { mutableStateOf(formatCleanWeight(savedProfile.heightCm)) }
     var weightText by remember { mutableStateOf(formatCleanWeight(savedProfile.weightKg)) }
     var bodyFatText by remember { mutableStateOf(savedProfile.bodyFatPercent?.let { formatCleanWeight(it) } ?: "") }
@@ -3427,6 +3429,55 @@ fun SettingsDialog(
                             )
                         } else {
                             Spacer(Modifier.width(42.dp))
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Массовая сверка нутриентов по всей базе:",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Обновляет витамины, минералы и клетчатку у всех продуктов по справочнику и онлайн-базе. Ваши КБЖУ, БАДы и быстрые калории не изменяются.",
+                            fontSize = 11.sp,
+                            color = Color.DarkGray,
+                            lineHeight = 14.sp
+                        )
+                        FilledTonalButton(
+                            onClick = {
+                                if (!isRefreshingDb) {
+                                    isRefreshingDb = true
+                                    refreshProgressText = "Запуск сверки..."
+                                    vm.refreshAllProductsNutrients(
+                                        onProgress = { cur, tot ->
+                                            refreshProgressText = "Сверка: $cur из $tot..."
+                                        },
+                                        onComplete = { updated ->
+                                            isRefreshingDb = false
+                                            refreshProgressText = "Готово! Обновлено карточек: $updated"
+                                            Toast.makeText(context, "Обновлено продуктов: $updated", Toast.LENGTH_LONG).show()
+                                        }
+                                    )
+                                }
+                            },
+                            enabled = !isRefreshingDb,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = refreshProgressText ?: "Сверить и обновить нутриенты всей базы",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
                 }
