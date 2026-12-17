@@ -1,6 +1,14 @@
 package com.example.foodtracker
 
 import android.Manifest
+import android.app.Activity
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.view.WindowManager
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
+
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -324,12 +332,119 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
     val summary by vm.dailySummary.collectAsState()
     val nutrientDisplayMode by vm.nutrientDisplayMode.collectAsState()
     val showNutrientProgressFill by vm.showNutrientProgressFill.collectAsState()
+    val voiceInputAutoStart by vm.voiceInputAutoStart.collectAsState()
     val diary by vm.selectedDayDiary.collectAsState()
     val products by vm.products.collectAsState()
     val searchQuery by vm.searchQuery.collectAsState()
     val selectedDateMillis by vm.selectedDateMillis.collectAsState()
     val incomingParsedProduct by vm.incomingParsedProduct.collectAsState()
     val isParsingIncoming by vm.isParsingIncoming.collectAsState()
+    val isVoiceListening by vm.isVoiceListening.collectAsState()
+    val lastVoiceFeedback by vm.lastVoiceFeedback.collectAsState()
+    val context = LocalContext.current
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            vm.setVoiceListening(true)
+        } else {
+            Toast.makeText(context, "Для голосового ввода нужно разрешение на микрофон", Toast.LENGTH_LONG).show()
+            vm.setVoiceListening(false)
+        }
+    }
+
+    // Удерживаем экран включённым (FLAG_KEEP_SCREEN_ON), пока активен голосовой ввод
+    DisposableEffect(isVoiceListening) {
+        val window = (context as? Activity)?.window
+        if (isVoiceListening) {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    // Непрерывный онлайн-движок распознавания речи Google (SpeechRecognizer)
+    DisposableEffect(isVoiceListening) {
+        if (!isVoiceListening) {
+            onDispose {}
+        } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            onDispose {}
+        } else {
+            val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
+            val recIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false) // Приоритет онлайн-движка Google
+            }
+            var stopped = false
+
+            fun restartListening() {
+                if (!stopped) {
+                    try {
+                        recognizer.startListening(recIntent)
+                    } catch (_: Exception) {}
+                }
+            }
+
+            recognizer.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {}
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {}
+
+                override fun onError(error: Int) {
+                    if (!stopped) {
+                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                            restartListening()
+                        }, 300)
+                    }
+                }
+
+                override fun onResults(results: Bundle?) {
+                    val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    val bestText = matches?.firstOrNull()
+                    if (!bestText.isNullOrBlank()) {
+                        vm.processVoiceCommand(
+                            rawTranscript = bestText,
+                            onStopListening = {
+                                stopped = true
+                                vm.setVoiceListening(false)
+                            },
+                            onCloseApp = {
+                                stopped = true
+                                vm.setVoiceListening(false)
+                                (context as? Activity)?.finish()
+                            }
+                        )
+                    }
+                    if (!stopped) {
+                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                            restartListening()
+                        }, 250)
+                    }
+                }
+
+                override fun onPartialResults(partialResults: Bundle?) {}
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+
+            restartListening()
+
+            onDispose {
+                stopped = true
+                try {
+                    recognizer.stopListening()
+                    recognizer.cancel()
+                    recognizer.destroy()
+                } catch (_: Exception) {}
+            }
+        }
+    }
 
     var showDatabaseSheet by remember { mutableStateOf(false) }
     var showQuickCaloriesDialog by remember { mutableStateOf(false) }
@@ -403,13 +518,73 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                             }
                         }
 
-                        IconButton(onClick = { showSettingsDialog = true }, modifier = Modifier.size(32.dp)) {
-                            Icon(Icons.Default.Settings, contentDescription = "Настройки", modifier = Modifier.size(20.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = {
+                                    if (!isVoiceListening) {
+                                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                                            vm.setVoiceListening(true)
+                                        } else {
+                                            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                        }
+                                    } else {
+                                        vm.setVoiceListening(false)
+                                    }
+                                },
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(if (isVoiceListening) Color(0xFFD32F2F) else Color.Transparent)
+                            ) {
+                                Icon(
+                                    imageVector = if (isVoiceListening) Icons.Default.Mic else Icons.Default.MicOff,
+                                    contentDescription = "Голосовой ввод",
+                                    tint = if (isVoiceListening) Color.White else MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(4.dp))
+                            IconButton(onClick = { showSettingsDialog = true }, modifier = Modifier.size(32.dp)) {
+                                Icon(Icons.Default.Settings, contentDescription = "Настройки", modifier = Modifier.size(20.dp))
+                            }
                         }
                     }
 
                     if (isParsingIncoming) {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp))
+                    }
+
+                    if (isVoiceListening || lastVoiceFeedback != null) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (isVoiceListening) Color(0xFFFFEBEE) else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = lastVoiceFeedback ?: "Слушаю (экран активен): скажите «Добавить [продукт] [вес]» или «Стоп»",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (isVoiceListening) Color(0xFFB71C1C) else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (isVoiceListening) {
+                                    TextButton(
+                                        onClick = { vm.setVoiceListening(false) },
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                        modifier = Modifier.height(24.dp)
+                                    ) {
+                                        Text("Стоп", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFB71C1C))
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     // 2. Чистая сумма калорий за день (без нормы)
@@ -2731,6 +2906,7 @@ fun SettingsDialog(
     val savedProfile by vm.userProfile.collectAsState()
     val nutrientDisplayMode by vm.nutrientDisplayMode.collectAsState()
     val showNutrientProgressFill by vm.showNutrientProgressFill.collectAsState()
+    val voiceInputAutoStart by vm.voiceInputAutoStart.collectAsState()
     val editableNorms = remember { mutableStateListOf<NutrientNorm>().apply { addAll(savedNorms) } }
 
     var isMale by remember { mutableStateOf(savedProfile.isMale) }
@@ -3092,6 +3268,36 @@ fun SettingsDialog(
                             Switch(
                                 checked = showNutrientProgressFill,
                                 onCheckedChange = { vm.setShowNutrientProgressFill(it) }
+                            )
+                        }
+
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 6.dp),
+                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.15f)
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(
+                                    text = "Автозапуск голосового ввода (Google онлайн)",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    lineHeight = 14.sp
+                                )
+                                Text(
+                                    text = "Удерживает экран включённым и слушает команды «Добавить ...» до фразы «Стоп» / «Хватит»",
+                                    fontSize = 10.sp,
+                                    color = Color.DarkGray,
+                                    lineHeight = 13.sp
+                                )
+                            }
+                            Switch(
+                                checked = voiceInputAutoStart,
+                                onCheckedChange = { vm.setVoiceInputAutoStart(it) }
                             )
                         }
                     }

@@ -306,6 +306,7 @@ class ProductParser(private val context: Context) {
         listOf("айсберг", "салат") to RawProfile(fiber = 1.2f, salt = 0.03f, ca = 18f, fe = 0.4f, mg = 7f, k = 141f, p = 20f, vitC = 2.8f, vitB1 = 0.04f, vitB2 = 0.03f, vitB6 = 0.04f, vitE = 0.18f),
         listOf("морков") to RawProfile(fiber = 2.8f, salt = 0.08f, ca = 27f, fe = 0.7f, mg = 38f, k = 200f, p = 55f, vitC = 5f),
         listOf("свекл", "свёкл") to RawProfile(fiber = 2.5f, salt = 0.12f, ca = 37f, fe = 1.4f, mg = 22f, k = 288f, p = 43f, vitC = 10f),
+        listOf("редька зелен", "зеленая редьк", "маргеланск", "редьк", "дайкон") to RawProfile(salt = 0.05f, ca = 35f, fe = 1.2f, mg = 22f, k = 350f, p = 26f, vitC = 29f, vitB1 = 0.03f, vitB2 = 0.03f, vitB6 = 0.06f, omega3 = 0.03f),
         listOf("томат", "помидор") to RawProfile(fiber = 1.4f, salt = 0.01f, ca = 14f, fe = 0.9f, mg = 20f, k = 290f, p = 26f, vitC = 20f),
         listOf("огур") to RawProfile(fiber = 0.8f, salt = 0.01f, ca = 23f, fe = 0.6f, mg = 14f, k = 141f, p = 42f, vitC = 8f),
         listOf("перец", "паприк") to RawProfile(fiber = 1.7f, salt = 0.01f, ca = 12f, fe = 0.6f, mg = 12f, k = 190f, p = 24f, vitC = 120f, vitB6 = 0.25f),

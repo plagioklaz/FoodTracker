@@ -820,6 +820,142 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private val _voiceInputAutoStart = MutableStateFlow(prefs.getBoolean("voice_input_auto_start", false))
+    val voiceInputAutoStart: StateFlow<Boolean> = _voiceInputAutoStart.asStateFlow()
+
+    private val _isVoiceListening = MutableStateFlow(prefs.getBoolean("voice_input_auto_start", false))
+    val isVoiceListening: StateFlow<Boolean> = _isVoiceListening.asStateFlow()
+
+    private val _lastVoiceFeedback = MutableStateFlow<String?>(null)
+    val lastVoiceFeedback: StateFlow<String?> = _lastVoiceFeedback.asStateFlow()
+
+    fun setVoiceInputAutoStart(enabled: Boolean) {
+        prefs.edit().putBoolean("voice_input_auto_start", enabled).apply()
+        _voiceInputAutoStart.value = enabled
+        _isVoiceListening.value = enabled
+    }
+
+    fun setVoiceListening(active: Boolean) {
+        _isVoiceListening.value = active
+        if (!active) _lastVoiceFeedback.value = null
+    }
+
+    fun processVoiceCommand(
+        rawTranscript: String,
+        onStopListening: () -> Unit,
+        onCloseApp: () -> Unit
+    ) {
+        val norm = rawTranscript.lowercase().replace('ё', 'е').trim()
+        if (norm.isBlank()) return
+
+        val closeAppPhrases = listOf("закрыть приложение", "закрой приложение", "выйти из приложения")
+        if (closeAppPhrases.any { norm.contains(it) }) {
+            _lastVoiceFeedback.value = "Голосовой ввод завершён, закрываю..."
+            onCloseApp()
+            return
+        }
+
+        val stopPhrases = listOf(
+            "стоп", "хватит", "достаточно", "окончание ввода", "закончить ввод",
+            "все введено", "больше не надо", "выключи микрофон", "отключи голос"
+        )
+        if (stopPhrases.any { norm.contains(it) }) {
+            _lastVoiceFeedback.value = "Голосовой ввод остановлен"
+            onStopListening()
+            return
+        }
+
+        val addTriggers = listOf("добавить ", "добавь ", "внести ", "внеси ", "записать ", "запиши ")
+        val matchedTrigger = addTriggers.firstOrNull { norm.startsWith(it) || norm.contains(" $it") }
+        if (matchedTrigger == null) {
+            _lastVoiceFeedback.value = "Услышано: «$rawTranscript» (начните со слова «Добавить»)"
+            return
+        }
+
+        val afterTrigger = norm.substringAfter(matchedTrigger).trim()
+        if (afterTrigger.isBlank()) return
+
+        val wordToNum = mapOf(
+            "полпорции" to "0.5 порции", "половину" to "0.5", "пол" to "0.5",
+            "один" to "1", "одна" to "1", "одну" to "1", "раз" to "1",
+            "два" to "2", "две" to "2", "пару" to "2",
+            "три" to "3", "четыре" to "4", "пять" to "5", "шесть" to "6",
+            "семь" to "7", "восемь" to "8", "девять" to "9", "десять" to "10",
+            "пятнадцать" to "15", "двадцать" to "20", "двадцать пять" to "25",
+            "тридцать" to "30", "сорок" to "40", "пятьдесят" to "50",
+            "шестьдесят" to "60", "семьдесят" to "70", "восемьдесят" to "80", "девяносто" to "90",
+            "сто" to "100", "двести" to "200", "триста" to "300", "четыреста" to "400",
+            "пятьсот" to "500", "шестьсот" to "600", "семьсот" to "700", "восемьсот" to "800", "девятьсот" to "900",
+            "тысячу" to "1000", "тысяча" to "1000"
+        )
+        var tokenized = afterTrigger
+        for ((w, numStr) in wordToNum.entries.sortedByDescending { it.key.length }) {
+            tokenized = tokenized.replace(Regex("\\b$w\\b"), numStr)
+        }
+
+        val qtyRegex = Regex("(\\d+(?:[.,]\\d+)?)\\s*(грамм\\w*|гр\\b|г\\b|порци\\w*|штук\\w*|шт\\b|капсул\\w*|таблет\\w*|капл\\w*|кап\\b)?")
+        val matches = qtyRegex.findAll(tokenized).toList()
+        val qtyMatch = matches.lastOrNull()
+
+        var amountVal = 100f
+        var isPortionUnit = false
+        var productQuery = tokenized
+
+        if (qtyMatch != null) {
+            amountVal = qtyMatch.groupValues[1].replace(",", ".").toFloatOrNull() ?: 100f
+            val unitWord = qtyMatch.groupValues[2]
+            isPortionUnit = unitWord.startsWith("порци") || unitWord.startsWith("штук") || unitWord == "шт" ||
+                unitWord.startsWith("капсул") || unitWord.startsWith("таблет") || unitWord.startsWith("капл") || unitWord == "кап"
+            productQuery = (tokenized.substring(0, qtyMatch.range.first) + " " + tokenized.substring(qtyMatch.range.last + 1)).trim()
+        }
+
+        val cleanQuery = productQuery
+            .replace("(", " ").replace(")", " ").replace(",", " ").replace(".", " ")
+            .replace("«", " ").replace("»", " ").replace("\"", " ")
+            .split(" ").filter { it.isNotBlank() }.joinToString(" ")
+
+        if (cleanQuery.isBlank()) {
+            _lastVoiceFeedback.value = "Не распознано название продукта в «$rawTranscript»"
+            return
+        }
+
+        val allProds = products.value.filter { it.usageCount >= 0 }
+        val queryWords = cleanQuery.split(" ").filter { it.length >= 2 }
+
+        val candidates = allProds.filter { p ->
+            val pNorm = p.name.lowercase().replace('ё', 'е')
+            pNorm.contains(cleanQuery) || (queryWords.isNotEmpty() && queryWords.all { qw ->
+                val stem = if (qw.length >= 5) qw.substring(0, qw.length - 1) else qw
+                pNorm.contains(stem)
+            })
+        }
+
+        if (candidates.isEmpty()) {
+            _lastVoiceFeedback.value = "Продукт «$cleanQuery» не найден в базе"
+            return
+        }
+
+        val diaryList = selectedDayDiary.value
+        val selectedProduct = candidates.maxByOrNull { prod ->
+            val lastDiaryTs = diaryList.filter { it.product.id == prod.id }.maxOfOrNull { it.entry.id } ?: 0
+            (lastDiaryTs.toLong() * 10000L) + prod.usageCount.toLong()
+        } ?: candidates.first()
+
+        val finalGrams = when {
+            selectedProduct.isPieces -> amountVal
+            isPortionUnit -> {
+                val pW = selectedProduct.portionWeightGrams?.takeIf { it > 0f } ?: 100f
+                amountVal * pW
+            }
+            else -> amountVal
+        }
+
+        addFoodToDiary(selectedProduct, finalGrams)
+        val unitLbl = if (selectedProduct.isPieces) "шт." else "г"
+        val fmtQty = if (finalGrams % 1f == 0f) finalGrams.toInt().toString() else String.format(java.util.Locale.US, "%.1f", finalGrams)
+        _lastVoiceFeedback.value = "✓ Добавлено: ${selectedProduct.name} ($fmtQty $unitLbl)"
+    }
+
     fun addFoodToDiary(product: Product, grams: Float) {
         viewModelScope.launch {
             val now = Calendar.getInstance()
