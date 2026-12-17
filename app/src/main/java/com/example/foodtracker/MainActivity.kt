@@ -2655,31 +2655,42 @@ fun ProductEditorDialog(
                                     val guessed = parser.calculateRecipeNutrients(name)
                                     val guessedFiber = parser.calculateRecipeFiber(name)
                                     if (guessedFiber > 0f) {
-                                        fiber100 = guessedFiber.toString()
+                                        fiber100 = formatCleanWeight(guessedFiber)
                                     }
                                     if (guessed.isNotEmpty()) {
                                         nutrientsList.clear()
                                         nutrientsList.addAll(guessed)
+                                        Toast.makeText(context, "Обновлено по справочнику (${guessed.size} нутр.)!", Toast.LENGTH_SHORT).show()
                                     }
-                                    if (guessed.isNotEmpty() || guessedFiber > 0f) {
-                                        Toast.makeText(context, "Клетчатка и нутриенты заполнены из базы!", Toast.LENGTH_SHORT).show()
-                                    } else {
-                                        statusMessage = "Онлайн-поиск «$name» в открытой базе..."
+
+                                    // Если локально нашлось мало нутриентов (< 4) или не нашлось вовсе — дополняем из онлайн-базы без потери локальных данных
+                                    if (guessed.size < 4) {
+                                        if (guessed.isEmpty()) {
+                                            statusMessage = "Онлайн-поиск «$name» в открытой базе..."
+                                        }
                                         scope.launch {
                                             val online = parser.lookupProductOnlineByName(name)
                                             statusMessage = null
                                             if (online != null) {
-                                                if (kcal100.isBlank() && online.kcal > 0f) kcal100 = online.kcal.toString()
-                                                if (prot100.isBlank() && online.protein > 0f) prot100 = online.protein.toString()
-                                                if (fat100.isBlank() && online.fat > 0f) fat100 = online.fat.toString()
-                                                if (carbs100.isBlank() && online.carbs > 0f) carbs100 = online.carbs.toString()
-                                                if (online.fiber > 0f) fiber100 = online.fiber.toString()
-                                                if (online.nutrients.isNotEmpty()) {
-                                                    nutrientsList.clear()
-                                                    nutrientsList.addAll(online.nutrients)
+                                                if (kcal100.isBlank() && online.kcal > 0f) kcal100 = formatCleanWeight(online.kcal)
+                                                if (prot100.isBlank() && online.protein > 0f) prot100 = formatCleanWeight(online.protein)
+                                                if (fat100.isBlank() && online.fat > 0f) fat100 = formatCleanWeight(online.fat)
+                                                if (carbs100.isBlank() && online.carbs > 0f) carbs100 = formatCleanWeight(online.carbs)
+                                                if (fiber100.isBlank() && online.fiber > 0f) fiber100 = formatCleanWeight(online.fiber)
+
+                                                val existingNames = nutrientsList.map { normalizeNutrientNameClient(it.name).lowercase() }.toSet()
+                                                val addedFromOnline = online.nutrients.filter {
+                                                    normalizeNutrientNameClient(it.name).lowercase() !in existingNames
                                                 }
-                                                Toast.makeText(context, "Данные найдены онлайн!", Toast.LENGTH_SHORT).show()
-                                            } else {
+                                                if (addedFromOnline.isNotEmpty()) {
+                                                    nutrientsList.addAll(addedFromOnline)
+                                                }
+                                                if (guessed.isEmpty()) {
+                                                    Toast.makeText(context, "Найдено онлайн (${online.nutrients.size} нутр.)!", Toast.LENGTH_SHORT).show()
+                                                } else if (addedFromOnline.isNotEmpty()) {
+                                                    Toast.makeText(context, "Дополнено онлайн (+${addedFromOnline.size} нутр.)!", Toast.LENGTH_SHORT).show()
+                                                }
+                                            } else if (guessed.isEmpty() && guessedFiber == 0f) {
                                                 Toast.makeText(context, "Продукт не найден ни в локальной, ни в онлайн-базе", Toast.LENGTH_SHORT).show()
                                             }
                                         }
@@ -2704,8 +2715,8 @@ fun ProductEditorDialog(
                 }
 
                 nutrientsList.forEachIndexed { index, item ->
-                    var amountStr by remember(index, item.name) {
-                        mutableStateOf(if (item.amountPer100 > 0f) item.amountPer100.toString() else "")
+                    var amountStr by remember(index, item.name, item.amountPer100) {
+                        mutableStateOf(if (item.amountPer100 > 0f) formatCleanWeight(item.amountPer100) else "")
                     }
                     var presetExpanded by remember(index) { mutableStateOf(false) }
                     var unitExpanded by remember(index) { mutableStateOf(false) }
