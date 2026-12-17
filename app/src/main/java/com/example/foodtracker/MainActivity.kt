@@ -2661,10 +2661,28 @@ fun ProductEditorDialog(
                                         nutrientsList.clear()
                                         nutrientsList.addAll(guessed)
                                     }
-                                    if (guessed.isEmpty() && guessedFiber == 0f) {
-                                        Toast.makeText(context, "Для этого названия нет шаблона", Toast.LENGTH_SHORT).show()
+                                    if (guessed.isNotEmpty() || guessedFiber > 0f) {
+                                        Toast.makeText(context, "Клетчатка и нутриенты заполнены из базы!", Toast.LENGTH_SHORT).show()
                                     } else {
-                                        Toast.makeText(context, "Клетчатка и нутриенты заполнены!", Toast.LENGTH_SHORT).show()
+                                        statusMessage = "Онлайн-поиск «$name» в открытой базе..."
+                                        scope.launch {
+                                            val online = parser.lookupProductOnlineByName(name)
+                                            statusMessage = null
+                                            if (online != null) {
+                                                if (kcal100.isBlank() && online.kcal > 0f) kcal100 = online.kcal.toString()
+                                                if (prot100.isBlank() && online.protein > 0f) prot100 = online.protein.toString()
+                                                if (fat100.isBlank() && online.fat > 0f) fat100 = online.fat.toString()
+                                                if (carbs100.isBlank() && online.carbs > 0f) carbs100 = online.carbs.toString()
+                                                if (online.fiber > 0f) fiber100 = online.fiber.toString()
+                                                if (online.nutrients.isNotEmpty()) {
+                                                    nutrientsList.clear()
+                                                    nutrientsList.addAll(online.nutrients)
+                                                }
+                                                Toast.makeText(context, "Данные найдены онлайн!", Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                Toast.makeText(context, "Продукт не найден ни в локальной, ни в онлайн-базе", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
                                     }
                                 },
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),

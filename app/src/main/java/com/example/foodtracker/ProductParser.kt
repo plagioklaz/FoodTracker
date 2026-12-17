@@ -434,6 +434,82 @@ class ProductParser(private val context: Context) {
         return (sum * 10f).roundToInt() / 10f
     }
 
+    suspend fun lookupProductOnlineByName(productName: String): ParsedProductData? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val query = productName.trim()
+        if (query.length < 2) return@withContext null
+        try {
+            val encoded = java.net.URLEncoder.encode(query, "UTF-8")
+            val urlStr = "https://openfoodfacts.org"
+            val conn = (java.net.URL(urlStr).openConnection() as java.net.HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 5000
+                readTimeout = 6000
+                setRequestProperty("User-Agent", "FoodTrackerAndroid/1.0")
+            }
+            if (conn.responseCode != 200) return@withContext null
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            val json = org.json.JSONObject(body)
+            val prods = json.optJSONArray("products") ?: return@withContext null
+
+            for (i in 0 until prods.length()) {
+                val p = prods.optJSONObject(i) ?: continue
+                val nutr = p.optJSONObject("nutriments") ?: continue
+                val kcal = nutr.optDouble("energy-kcal_100g", -1.0).toFloat()
+                if (kcal <= 0f) continue
+
+                val prot = nutr.optDouble("proteins_100g", 0.0).toFloat().coerceAtLeast(0f)
+                val fat = nutr.optDouble("fat_100g", 0.0).toFloat().coerceAtLeast(0f)
+                val carbs = nutr.optDouble("carbohydrates_100g", 0.0).toFloat().coerceAtLeast(0f)
+                val fiber = nutr.optDouble("fiber_100g", 0.0).toFloat().coerceAtLeast(0f)
+
+                val items = mutableListOf<NutrientItem>()
+                fun addNutr(jsonKey: String, sym: String, unit: String, mult: Float = 1f) {
+                    val v = nutr.optDouble(jsonKey, -1.0).toFloat()
+                    if (v > 0f) {
+                        val scaled = (kotlin.math.round(v * mult * 100f) / 100f)
+                        if (scaled > 0f) items.add(NutrientItem(sym, scaled, unit))
+                    }
+                }
+                addNutr("salt_100g", "NaCl", "г")
+                addNutr("sodium_100g", "Na", "мг", 1000f)
+                addNutr("calcium_100g", "Ca", "мг", 1000f)
+                addNutr("iron_100g", "Fe", "мг", 1000f)
+                addNutr("magnesium_100g", "Mg", "мг", 1000f)
+                addNutr("potassium_100g", "K", "мг", 1000f)
+                addNutr("phosphorus_100g", "P", "мг", 1000f)
+                addNutr("zinc_100g", "Zn", "мг", 1000f)
+                addNutr("vitamin-c_100g", "C", "мг", 1000f)
+                addNutr("vitamin-a_100g", "A", "мкг", 1_000_000f)
+                addNutr("vitamin-d_100g", "D", "мкг", 1_000_000f)
+                addNutr("vitamin-e_100g", "E", "мг", 1000f)
+                addNutr("vitamin-b1_100g", "B1", "мг", 1000f)
+                addNutr("vitamin-b2_100g", "B2", "мг", 1000f)
+                addNutr("vitamin-b6_100g", "B6", "мг", 1000f)
+                addNutr("vitamin-b12_100g", "B12", "мкг", 1_000_000f)
+                addNutr("omega-3-fat_100g", "Омега3", "г")
+
+                // Если в онлайн-карточке только КБЖУ без микронутриентов, дополняем их из нашего локального профиля по названию
+                if (items.isEmpty()) {
+                    items.addAll(calculateRecipeNutrients(query))
+                }
+                val finalFiber = if (fiber > 0f) fiber else calculateRecipeFiber(query)
+
+                return@withContext ParsedProductData(
+                    name = p.optString("product_name_ru").ifBlank { p.optString("product_name").ifBlank { query } },
+                    kcal = kcal,
+                    protein = prot,
+                    fat = fat,
+                    carbs = carbs,
+                    fiber = finalFiber,
+                    nutrients = items
+                )
+            }
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun calculateRecipeNutrients(name: String, compositionText: String = ""): List<NutrientItem> {
         val weightedIngredients = resolveWeightedIngredients(name, compositionText)
         if (weightedIngredients.isEmpty()) return emptyList()
