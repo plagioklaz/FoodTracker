@@ -361,6 +361,7 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
+    val context = LocalContext.current
     val summary by vm.dailySummary.collectAsState()
     val nutrientDisplayMode by vm.nutrientDisplayMode.collectAsState()
     val showNutrientProgressFill by vm.showNutrientProgressFill.collectAsState()
@@ -377,39 +378,52 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
     val lastVoiceSuccess by vm.lastVoiceSuccess.collectAsState()
     val voiceSpeakEvent by vm.voiceSpeakEvent.collectAsState()
     var isTtsSpeaking by remember { mutableStateOf(false) }
+    var pendingAppExit by remember { mutableStateOf(false) }
 
-    val context = LocalContext.current
+    fun selectBestFemaleRussianVoice(engine: TextToSpeech?) {
+        if (engine == null) return
+        val ruLocale = Locale("ru", "RU")
+        engine.language = ruLocale
+        val allRuVoices = engine.voices?.filter { v ->
+            v.locale.language.equals("ru", ignoreCase = true) &&
+                !v.name.contains("espeak", ignoreCase = true)
+        }.orEmpty()
+
+        // Исключаем мужские голоса Google TTS (ru-ru-x-ruf и male) и отдаём приоритет женским (dfc, ruc, rud, female)
+        val femaleCandidates = allRuVoices.filter { v ->
+            val n = v.name.lowercase()
+            val feats = v.features?.joinToString(" ")?.lowercase().orEmpty()
+            val isExplicitMale = n.contains("-ruf-") || n.contains("ruf") ||
+                (n.contains("male") && !n.contains("female")) ||
+                (feats.contains("male") && !feats.contains("female"))
+            !isExplicitMale
+        }
+
+        val bestVoice = (femaleCandidates.ifEmpty { allRuVoices }).maxByOrNull { v ->
+            val n = v.name.lowercase()
+            val feats = v.features?.joinToString(" ")?.lowercase().orEmpty()
+            var score = 0
+            if (n.contains("dfc") || n.contains("ruc") || n.contains("rud") ||
+                n.contains("female") || feats.contains("female") ||
+                n.contains("irina") || n.contains("elena") || n.contains("milena") ||
+                n.contains("svetlana") || n.contains("alyona") || n.contains("katya")
+            ) score += 150
+            if (n.contains("network")) score += 40
+            if (v.quality >= android.speech.tts.Voice.QUALITY_HIGH) score += 30
+            score
+        }
+        if (bestVoice != null) {
+            engine.voice = bestVoice
+        }
+        engine.setPitch(1.14f)
+        engine.setSpeechRate(0.96f)
+    }
 
     val ttsEngine = remember {
         var engine: TextToSpeech? = null
-        engine = TextToSpeech(context, { status ->
+        engine = TextToSpeech(context) { status ->
             if (status == TextToSpeech.SUCCESS) {
-                val ruLocale = Locale("ru", "RU")
-                engine?.language = ruLocale
-                val ruVoices = engine?.voices?.filter { v ->
-                    v.locale.language.equals("ru", ignoreCase = true) &&
-                        !v.name.contains("espeak", ignoreCase = true) &&
-                        !v.name.contains("male", ignoreCase = true) &&
-                        !v.name.contains("-rud-", ignoreCase = true) &&
-                        !v.name.contains("-rue-", ignoreCase = true)
-                }.orEmpty()
-
-                val bestFemaleVoice = ruVoices.maxByOrNull { v ->
-                    var score = 0
-                    if (v.name.contains("ruf", ignoreCase = true) || v.name.contains("dfc", ignoreCase = true) ||
-                        v.name.contains("female", ignoreCase = true) || v.name.contains("irina", ignoreCase = true) ||
-                        v.name.contains("elena", ignoreCase = true) || v.name.contains("milena", ignoreCase = true)
-                    ) score += 100
-                    if (v.name.contains("network", ignoreCase = true)) score += 40
-                    if (v.quality >= android.speech.tts.Voice.QUALITY_HIGH) score += 30
-                    if (!v.isNetworkConnectionRequired) score += 10
-                    score
-                }
-                if (bestFemaleVoice != null) {
-                    engine?.voice = bestFemaleVoice
-                }
-                engine?.setPitch(1.12f)
-                engine?.setSpeechRate(0.95f)
+                selectBestFemaleRussianVoice(engine)
                 engine?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {
                         isTtsSpeaking = true
@@ -423,7 +437,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                     }
                 })
             }
-        }, "com.google.android.tts")
+        }
         engine
     }
 
@@ -439,8 +453,20 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
     LaunchedEffect(voiceSpeakEvent) {
         val event = voiceSpeakEvent ?: return@LaunchedEffect
         val utteranceId = "ft_voice_${event.first}"
+        selectBestFemaleRussianVoice(ttsEngine)
         isTtsSpeaking = true
         ttsEngine?.speak(event.second, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+    }
+
+    // Гарантированное закрытие приложения после команды "Стоп выход" и окончания фразы "Приятного аппетита!"
+    LaunchedEffect(pendingAppExit) {
+        if (pendingAppExit) {
+            delay(2000)
+            (context as? Activity)?.let { act ->
+                act.finishAndRemoveTask()
+                act.finish()
+            }
+        }
     }
 
     val audioPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -539,9 +565,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                                 onCloseApp = {
                                 stopped = true
                                 vm.setVoiceListening(false)
-                                mainHandler.postDelayed({
-                                    (context as? Activity)?.finish()
-                                }, 2100)
+                                pendingAppExit = true
                             }
                             )
                         }
