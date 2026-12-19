@@ -417,7 +417,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
         if (bestVoice != null) {
             engine.voice = bestVoice
         }
-        engine.setPitch(1.65f)
+        engine.setPitch(1.85f)
         engine.setSpeechRate(0.90f)
     }
 
@@ -452,109 +452,26 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
         }
     }
 
-    var activeMediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
-
     LaunchedEffect(voiceSpeakEvent) {
         val event = voiceSpeakEvent ?: return@LaunchedEffect
         val textToSpeak = event.second
         val utteranceId = "ft_voice_${event.first}"
 
-        try {
-            activeMediaPlayer?.stop()
-            activeMediaPlayer?.release()
-            activeMediaPlayer = null
-        } catch (_: Exception) {}
-
         isTtsSpeaking = true
+        selectBestFemaleRussianVoice(ttsEngine)
+        ttsEngine?.setPitch(1.85f)
+        ttsEngine?.setSpeechRate(1.05f)
+        ttsEngine?.setAudioAttributes(
+            AudioAttributes.Builder()
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .build()
+        )
+        ttsEngine?.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
 
-        // Запрашиваем чистый, высокий женский нейросетевой голос (ru-RU-SvetlanaNeural)
-        val mp3File = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            try {
-                val safeText = textToSpeak
-                    .replace("&", " и ")
-                    .replace("<", " ")
-                    .replace(">", " ")
-                    .replace("\"", " ")
-                val ssml = "<speak version='1.0' xmlns='http://w3.org' xml:lang='ru-RU'>" +
-                    "<voice name='ru-RU-SvetlanaNeural'>" +
-                    "<prosody pitch='+22Hz' rate='-3%'>$safeText</prosody>" +
-                    "</voice></speak>"
-
-                val host = "bing.com"
-                val endpoint = "https://" + host + "/consumer/speech/synthesize/readaloud/edge/v1?TrustedClientToken=6A5AA1D4EAFF4E9FB37E23D68491D6F4"
-                val conn = (java.net.URL(endpoint).openConnection() as java.net.HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    doOutput = true
-                    connectTimeout = 3500
-                    readTimeout = 4500
-                    setRequestProperty("Content-Type", "application/ssml+xml")
-                    setRequestProperty("X-Microsoft-OutputFormat", "audio-24khz-48kbitrate-mono-mp3")
-                    setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 Edg/126.0.0.0")
-                }
-                conn.outputStream.use { os ->
-                    os.write(ssml.toByteArray(Charsets.UTF_8))
-                }
-                if (conn.responseCode == 200) {
-                    val outFile = File(context.cacheDir, "tts_svetlana_${System.currentTimeMillis()}.mp3")
-                    context.cacheDir.listFiles { f -> f.name.startsWith("tts_svetlana_") }?.forEach { oldF ->
-                        if (oldF.name != outFile.name) oldF.delete()
-                    }
-                    conn.inputStream.use { inp ->
-                        outFile.outputStream().use { out -> inp.copyTo(out) }
-                    }
-                    if (outFile.length() > 400L) outFile else null
-                } else null
-            } catch (_: Exception) {
-                null
-            }
-        }
-
-        if (mp3File != null) {
-            try {
-                val mp = MediaPlayer().apply {
-                    setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .build()
-                    )
-                    setDataSource(mp3File.absolutePath)
-                    setOnPreparedListener { player ->
-                        try {
-                            player.playbackParams = player.playbackParams.setSpeed(0.98f).setPitch(1.12f)
-                        } catch (_: Exception) {}
-                        player.start()
-                    }
-                    setOnCompletionListener { player ->
-                        isTtsSpeaking = false
-                        try { player.release() } catch (_: Exception) {}
-                        if (activeMediaPlayer == player) activeMediaPlayer = null
-                    }
-                    setOnErrorListener { player, _, _ ->
-                        isTtsSpeaking = false
-                        try { player.release() } catch (_: Exception) {}
-                        true
-                    }
-                    prepareAsync()
-                }
-                activeMediaPlayer = mp
-            } catch (_: Exception) {
-                selectBestFemaleRussianVoice(ttsEngine)
-                ttsEngine?.setPitch(1.65f)
-                ttsEngine?.setAudioAttributes(AudioAttributes.Builder().setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).setUsage(AudioAttributes.USAGE_MEDIA).build())
-                ttsEngine?.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
-                kotlinx.coroutines.delay(2500)
-                isTtsSpeaking = false
-            }
-        } else {
-            // Офлайн-резерв: поднимаем тон до 1.45f, чтобы локальный голос звучал максимально высоко и женственно
-            selectBestFemaleRussianVoice(ttsEngine)
-            ttsEngine?.setPitch(1.65f)
-            ttsEngine?.setAudioAttributes(AudioAttributes.Builder().setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).setUsage(AudioAttributes.USAGE_MEDIA).build())
-            ttsEngine?.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
-            kotlinx.coroutines.delay(2500)
-            isTtsSpeaking = false
-        }
+        // Защитный сброс флага речи на случай, если системный синтезатор не вызвал onDone
+        kotlinx.coroutines.delay(2200)
+        isTtsSpeaking = false
     }
 
     // Гарантированное закрытие приложения после полного окончания фразы "Приятного аппетита!"
