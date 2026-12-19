@@ -382,26 +382,34 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
 
     val ttsEngine = remember {
         var engine: TextToSpeech? = null
-        engine = TextToSpeech(context) { status ->
+        engine = TextToSpeech(context, { status ->
             if (status == TextToSpeech.SUCCESS) {
                 val ruLocale = Locale("ru", "RU")
                 engine?.language = ruLocale
-                // Выбираем женский русский голос из доступных в системе
-                val femaleVoice = engine?.voices?.firstOrNull { v ->
-                    v.locale.language == "ru" && (
-                        v.name.contains("female", ignoreCase = true) ||
-                        v.name.contains("ru-ru-x-ruf", ignoreCase = true) ||
-                        v.name.contains("ru-ru-x-dfc", ignoreCase = true) ||
-                        v.name.contains("irina", ignoreCase = true) ||
-                        v.name.contains("elena", ignoreCase = true) ||
-                        v.name.contains("milena", ignoreCase = true)
-                    )
+                val ruVoices = engine?.voices?.filter { v ->
+                    v.locale.language.equals("ru", ignoreCase = true) &&
+                        !v.name.contains("espeak", ignoreCase = true) &&
+                        !v.name.contains("male", ignoreCase = true) &&
+                        !v.name.contains("-rud-", ignoreCase = true) &&
+                        !v.name.contains("-rue-", ignoreCase = true)
+                }.orEmpty()
+
+                val bestFemaleVoice = ruVoices.maxByOrNull { v ->
+                    var score = 0
+                    if (v.name.contains("ruf", ignoreCase = true) || v.name.contains("dfc", ignoreCase = true) ||
+                        v.name.contains("female", ignoreCase = true) || v.name.contains("irina", ignoreCase = true) ||
+                        v.name.contains("elena", ignoreCase = true) || v.name.contains("milena", ignoreCase = true)
+                    ) score += 100
+                    if (v.name.contains("network", ignoreCase = true)) score += 40
+                    if (v.quality >= android.speech.tts.Voice.QUALITY_HIGH) score += 30
+                    if (!v.isNetworkConnectionRequired) score += 10
+                    score
                 }
-                if (femaleVoice != null) {
-                    engine?.voice = femaleVoice
+                if (bestFemaleVoice != null) {
+                    engine?.voice = bestFemaleVoice
                 }
-                engine?.setPitch(1.06f)
-                engine?.setSpeechRate(1.02f)
+                engine?.setPitch(1.12f)
+                engine?.setSpeechRate(0.95f)
                 engine?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {
                         isTtsSpeaking = true
@@ -415,7 +423,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                     }
                 })
             }
-        }
+        }, "com.google.android.tts")
         engine
     }
 
@@ -529,10 +537,12 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                                     vm.setVoiceListening(false)
                                 },
                                 onCloseApp = {
-                                    stopped = true
-                                    vm.setVoiceListening(false)
+                                stopped = true
+                                vm.setVoiceListening(false)
+                                mainHandler.postDelayed({
                                     (context as? Activity)?.finish()
-                                }
+                                }, 2100)
+                            }
                             )
                         }
                         if (!stopped) {
