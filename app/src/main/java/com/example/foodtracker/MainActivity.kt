@@ -467,23 +467,28 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
 
         isTtsSpeaking = true
 
-        // Пробуем получить мягкий бархатистый женский нейросетевой голос (Google Translate / TTS female stream) с плавным темпом
+        // Получаем мягкий бархатистый женский нейросетевой голос Google TTS (канал USAGE_MEDIA для полной громкости)
         val mp3File = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             try {
                 val encoded = java.net.URLEncoder.encode(textToSpeak, "UTF-8")
                 val urlStr = "https://google.com"
                 val conn = (java.net.URL(urlStr).openConnection() as java.net.HttpURLConnection).apply {
-                    connectTimeout = 2500
-                    readTimeout = 3500
-                    setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
+                    connectTimeout = 3000
+                    readTimeout = 4000
+                    setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
                     setRequestProperty("Referer", "https://google.com")
                 }
-                if (conn.responseCode == 200) {
-                    val outFile = File(context.cacheDir, "tts_female_voice.mp3")
+                val contentType = conn.contentType.orEmpty().lowercase()
+                if (conn.responseCode == 200 && (contentType.contains("audio") || contentType.contains("mpeg") || contentType.contains("octet"))) {
+                    val outFile = File(context.cacheDir, "tts_female_${System.currentTimeMillis()}.mp3")
+                    // Удаляем старые временные аудиофайлы
+                    context.cacheDir.listFiles { f -> f.name.startsWith("tts_female_") }?.forEach { oldF ->
+                        if (oldF.name != outFile.name) oldF.delete()
+                    }
                     conn.inputStream.use { inp ->
                         outFile.outputStream().use { out -> inp.copyTo(out) }
                     }
-                    if (outFile.length() > 500L) outFile else null
+                    if (outFile.length() > 400L) outFile else null
                 } else null
             } catch (_: Exception) {
                 null
@@ -496,7 +501,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                     setAudioAttributes(
                         AudioAttributes.Builder()
                             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
                             .build()
                     )
                     setDataSource(mp3File.absolutePath)
@@ -522,12 +527,12 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                 activeMediaPlayer = mp
             } catch (_: Exception) {
                 selectBestFemaleRussianVoice(ttsEngine)
-                ttsEngine?.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+                ttsEngine?.setAudioAttributes(AudioAttributes.Builder().setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).setUsage(AudioAttributes.USAGE_MEDIA).build()); ttsEngine?.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, utteranceId); kotlinx.coroutines.delay(2500); isTtsSpeaking = false
             }
         } else {
             // Резерв: локальный системный TTS с повышенным женским тембром
             selectBestFemaleRussianVoice(ttsEngine)
-            ttsEngine?.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+            ttsEngine?.setAudioAttributes(AudioAttributes.Builder().setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).setUsage(AudioAttributes.USAGE_MEDIA).build()); ttsEngine?.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, utteranceId); kotlinx.coroutines.delay(2500); isTtsSpeaking = false
         }
     }
 
