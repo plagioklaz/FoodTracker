@@ -993,10 +993,16 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         val norm = rawTranscript.lowercase().replace('ё', 'е').trim()
         if (norm.isBlank()) return
 
-        val closeAppPhrases = listOf("закрыть приложение", "закрой приложение", "выйти из приложения")
+        val closeAppPhrases = listOf(
+            "стоп выход", "стоп, выход", "хватит выход", "хватит, выход",
+            "закрыть приложение", "закрой приложение", "выйти из приложения", "выход из приложения"
+        )
         if (closeAppPhrases.any { norm.contains(it) }) {
             _lastVoiceSuccess.value = true
-            _lastVoiceFeedback.value = "Голосовой ввод завершён, закрываю..."
+            _lastVoiceFeedback.value = "Приятного аппетита! Закрываю приложение..."
+            if (_voiceFeedbackTtsEnabled.value) {
+                _voiceSpeakEvent.value = System.currentTimeMillis() to "Приятного аппетита!"
+            }
             onCloseApp()
             return
         }
@@ -1193,7 +1199,16 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         _lastVoiceSuccess.value = true
         _lastVoiceFeedback.value = uiBadgeText
         if (_voiceFeedbackTtsEnabled.value) {
-            _voiceSpeakEvent.value = System.currentTimeMillis() to spokenPhrase
+            val naturalRuPhrase = spokenPhrase
+                .replace("1WIN Super Omega-3", "Супер Омега три", ignoreCase = true)
+                .replace("D3", "Д три", ignoreCase = true)
+                .replace("B12", "Б двенадцать", ignoreCase = true)
+                .replace("B9", "Б девять", ignoreCase = true)
+                .replace("B6", "Б шесть", ignoreCase = true)
+                .replace("B3", "Б три", ignoreCase = true)
+                .replace("B2", "Б два", ignoreCase = true)
+                .replace("B1", "Б один", ignoreCase = true)
+            _voiceSpeakEvent.value = System.currentTimeMillis() to naturalRuPhrase
         }
     }
 
