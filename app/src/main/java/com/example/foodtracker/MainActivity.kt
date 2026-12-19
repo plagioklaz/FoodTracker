@@ -417,7 +417,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
         if (bestVoice != null) {
             engine.voice = bestVoice
         }
-        engine.setPitch(1.26f)
+        engine.setPitch(1.45f)
         engine.setSpeechRate(0.90f)
     }
 
@@ -467,22 +467,36 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
 
         isTtsSpeaking = true
 
-        // Получаем мягкий бархатистый женский нейросетевой голос Google TTS (канал USAGE_MEDIA для полной громкости)
+        // Запрашиваем чистый, высокий женский нейросетевой голос (ru-RU-SvetlanaNeural)
         val mp3File = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             try {
-                val encoded = java.net.URLEncoder.encode(textToSpeak, "UTF-8")
-                val urlStr = "https://google.com"
-                val conn = (java.net.URL(urlStr).openConnection() as java.net.HttpURLConnection).apply {
-                    connectTimeout = 3000
-                    readTimeout = 4000
-                    setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
-                    setRequestProperty("Referer", "https://google.com")
+                val safeText = textToSpeak
+                    .replace("&", " и ")
+                    .replace("<", " ")
+                    .replace(">", " ")
+                    .replace("\"", " ")
+                val ssml = "<speak version='1.0' xmlns='http://w3.org' xml:lang='ru-RU'>" +
+                    "<voice name='ru-RU-SvetlanaNeural'>" +
+                    "<prosody pitch='+10Hz' rate='-3%'>$safeText</prosody>" +
+                    "</voice></speak>"
+
+                val host = "bing.com"
+                val endpoint = "https://" + host + "/consumer/speech/synthesize/readaloud/edge/v1?TrustedClientToken=6A5AA1D4EAFF4E9FB37E23D68491D6F4"
+                val conn = (java.net.URL(endpoint).openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    doOutput = true
+                    connectTimeout = 3500
+                    readTimeout = 4500
+                    setRequestProperty("Content-Type", "application/ssml+xml")
+                    setRequestProperty("X-Microsoft-OutputFormat", "audio-24khz-48kbitrate-mono-mp3")
+                    setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 Edg/126.0.0.0")
                 }
-                val contentType = conn.contentType.orEmpty().lowercase()
-                if (conn.responseCode == 200 && (contentType.contains("audio") || contentType.contains("mpeg") || contentType.contains("octet"))) {
-                    val outFile = File(context.cacheDir, "tts_female_${System.currentTimeMillis()}.mp3")
-                    // Удаляем старые временные аудиофайлы
-                    context.cacheDir.listFiles { f -> f.name.startsWith("tts_female_") }?.forEach { oldF ->
+                conn.outputStream.use { os ->
+                    os.write(ssml.toByteArray(Charsets.UTF_8))
+                }
+                if (conn.responseCode == 200) {
+                    val outFile = File(context.cacheDir, "tts_svetlana_${System.currentTimeMillis()}.mp3")
+                    context.cacheDir.listFiles { f -> f.name.startsWith("tts_svetlana_") }?.forEach { oldF ->
                         if (oldF.name != outFile.name) oldF.delete()
                     }
                     conn.inputStream.use { inp ->
@@ -507,8 +521,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                     setDataSource(mp3File.absolutePath)
                     setOnPreparedListener { player ->
                         try {
-                            // Чуть более бархатистый, плавный женский тембр (скорость 0.94, высота 1.03)
-                            player.playbackParams = player.playbackParams.setSpeed(0.94f).setPitch(1.03f)
+                            player.playbackParams = player.playbackParams.setSpeed(0.98f).setPitch(1.04f)
                         } catch (_: Exception) {}
                         player.start()
                     }
@@ -527,12 +540,20 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                 activeMediaPlayer = mp
             } catch (_: Exception) {
                 selectBestFemaleRussianVoice(ttsEngine)
-                ttsEngine?.setAudioAttributes(AudioAttributes.Builder().setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).setUsage(AudioAttributes.USAGE_MEDIA).build()); ttsEngine?.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, utteranceId); kotlinx.coroutines.delay(2500); isTtsSpeaking = false
+                ttsEngine?.setPitch(1.45f)
+                ttsEngine?.setAudioAttributes(AudioAttributes.Builder().setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).setUsage(AudioAttributes.USAGE_MEDIA).build())
+                ttsEngine?.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+                kotlinx.coroutines.delay(2500)
+                isTtsSpeaking = false
             }
         } else {
-            // Резерв: локальный системный TTS с повышенным женским тембром
+            // Офлайн-резерв: поднимаем тон до 1.45f, чтобы локальный голос звучал максимально высоко и женственно
             selectBestFemaleRussianVoice(ttsEngine)
-            ttsEngine?.setAudioAttributes(AudioAttributes.Builder().setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).setUsage(AudioAttributes.USAGE_MEDIA).build()); ttsEngine?.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, utteranceId); kotlinx.coroutines.delay(2500); isTtsSpeaking = false
+            ttsEngine?.setPitch(1.45f)
+            ttsEngine?.setAudioAttributes(AudioAttributes.Builder().setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).setUsage(AudioAttributes.USAGE_MEDIA).build())
+            ttsEngine?.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+            kotlinx.coroutines.delay(2500)
+            isTtsSpeaking = false
         }
     }
 
