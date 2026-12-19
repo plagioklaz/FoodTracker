@@ -1077,24 +1077,68 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
+        // Нормализуем русско-латинские обозначения витаминов ("витамин д" -> "d3", "витамин б6" -> "b6", "омега 3" -> "omega3")
+        val expandedQuery = cleanQuery
+            .replace(Regex("\\bвитамин\\s+д\\s*3?\\b"), "d3")
+            .replace(Regex("\\bвитамин\\s+d\\s*3?\\b"), "d3")
+            .replace(Regex("\\bвитамин\\s+[бb]\\s*12\\b"), "b12")
+            .replace(Regex("\\bвитамин\\s+[бb]\\s*9\\b"), "b9")
+            .replace(Regex("\\bвитамин\\s+[бb]\\s*6\\b"), "b6")
+            .replace(Regex("\\bвитамин\\s+[бb]\\s*3\\b"), "b3")
+            .replace(Regex("\\bвитамин\\s+[бb]\\s*2\\b"), "b2")
+            .replace(Regex("\\bвитамин\\s+[бb]\\s*1\\b"), "b1")
+            .replace(Regex("\\bвитамин\\s+[цc]\\b"), "c")
+            .replace(Regex("\\bвитамин\\s+[еe]\\b"), "e")
+            .replace(Regex("\\bвитамин\\s+[аa]\\b"), "a")
+            .replace(Regex("\\bомега\\s*3\\b"), "omega3")
+
+        // Определяем, не просит ли пользователь конкретный активный нутриент БАДа ("витамин д", "омега", "магний", "железо")
+        val requestedNutrientSym = when {
+            expandedQuery == "d3" || expandedQuery == "d" || expandedQuery == "д" || expandedQuery == "д3" -> "D"
+            expandedQuery.contains("omega3") || expandedQuery.contains("омега") -> "Омега3"
+            expandedQuery == "b12" -> "B12"
+            expandedQuery == "b9" -> "B9"
+            expandedQuery == "b6" -> "B6"
+            expandedQuery == "b3" -> "B3"
+            expandedQuery == "b2" -> "B2"
+            expandedQuery == "b1" -> "B1"
+            expandedQuery == "c" -> "C"
+            expandedQuery == "e" -> "E"
+            expandedQuery == "a" -> "A"
+            expandedQuery.startsWith("магни") -> "Mg"
+            expandedQuery.startsWith("желез") -> "Fe"
+            expandedQuery.startsWith("цинк") -> "Zn"
+            expandedQuery.startsWith("йод") -> "I"
+            else -> null
+        }
+
         val allProds = products.value.filter { it.usageCount >= 0 }
-        val queryWords = cleanQuery.split(" ").filter { it.length >= 2 }
+        val queryWords = expandedQuery.split(" ").filter { it.isNotBlank() }
         val queryPhoneticWords = queryWords.map { phoneticNormalize(it) }
 
         val candidates = allProds.filter { p ->
             val pNorm = p.name.lowercase().replace('ё', 'е')
-            if (pNorm.contains(cleanQuery)) return@filter true
+            if (pNorm.contains(cleanQuery) || pNorm.contains(expandedQuery)) return@filter true
+
+            // Если запрошен витамин/минерал (например "Добавить витамин Д"), ищем среди БАДов с этим активным веществом
+            if (requestedNutrientSym != null && p.isPieces) {
+                val hasActive = p.getNutrientsList().any {
+                    normalizeNutrientSymbol(it.name).equals(requestedNutrientSym, ignoreCase = true) && it.amountPer100 > 0f
+                }
+                if (hasActive) return@filter true
+            }
+
             if (queryWords.isEmpty()) return@filter false
 
-            val prodWords = pNorm.replace("(", " ").replace(")", " ").split(" ").filter { it.length >= 2 }
+            val prodWords = pNorm.replace("(", " ").replace(")", " ").split(" ").filter { it.isNotBlank() }
             val prodPhoneticWords = prodWords.map { phoneticNormalize(it) }
 
             queryPhoneticWords.all { qPhon ->
                 prodPhoneticWords.any { pPhon ->
                     pPhon == qPhon ||
-                        (qPhon.length >= 3 && pPhon.startsWith(qPhon)) ||
-                        (pPhon.length >= 3 && qPhon.startsWith(pPhon)) ||
-                        (qPhon.length >= 4 && pPhon.length >= 4 && levenshteinDistance(qPhon, pPhon) <= 1)
+                        (qPhon.length >= 2 && pPhon.startsWith(qPhon)) ||
+                        (pPhon.length >= 2 && qPhon.startsWith(pPhon)) ||
+                        (qPhon.length >= 4 && pPhon.length >= 4 && levenshteinDistance(qPhon, pPhon) <= 2)
                 }
             }
         }
