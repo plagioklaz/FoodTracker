@@ -5,6 +5,8 @@ import android.app.Activity
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.view.WindowManager
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
@@ -363,6 +365,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
     val nutrientDisplayMode by vm.nutrientDisplayMode.collectAsState()
     val showNutrientProgressFill by vm.showNutrientProgressFill.collectAsState()
     val voiceInputAutoStart by vm.voiceInputAutoStart.collectAsState()
+    val voiceFeedbackTtsEnabled by vm.voiceFeedbackTtsEnabled.collectAsState()
     val diary by vm.selectedDayDiary.collectAsState()
     val products by vm.products.collectAsState()
     val searchQuery by vm.searchQuery.collectAsState()
@@ -371,7 +374,66 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
     val isParsingIncoming by vm.isParsingIncoming.collectAsState()
     val isVoiceListening by vm.isVoiceListening.collectAsState()
     val lastVoiceFeedback by vm.lastVoiceFeedback.collectAsState()
+    val lastVoiceSuccess by vm.lastVoiceSuccess.collectAsState()
+    val voiceSpeakEvent by vm.voiceSpeakEvent.collectAsState()
+    var isTtsSpeaking by remember { mutableStateOf(false) }
+
     val context = LocalContext.current
+
+    val ttsEngine = remember {
+        var engine: TextToSpeech? = null
+        engine = TextToSpeech(context) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                val ruLocale = Locale("ru", "RU")
+                engine?.language = ruLocale
+                // Выбираем женский русский голос из доступных в системе
+                val femaleVoice = engine?.voices?.firstOrNull { v ->
+                    v.locale.language == "ru" && (
+                        v.name.contains("female", ignoreCase = true) ||
+                        v.name.contains("ru-ru-x-ruf", ignoreCase = true) ||
+                        v.name.contains("ru-ru-x-dfc", ignoreCase = true) ||
+                        v.name.contains("irina", ignoreCase = true) ||
+                        v.name.contains("elena", ignoreCase = true) ||
+                        v.name.contains("milena", ignoreCase = true)
+                    )
+                }
+                if (femaleVoice != null) {
+                    engine?.voice = femaleVoice
+                }
+                engine?.setPitch(1.06f)
+                engine?.setSpeechRate(1.02f)
+                engine?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {
+                        isTtsSpeaking = true
+                    }
+                    override fun onDone(utteranceId: String?) {
+                        isTtsSpeaking = false
+                    }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) {
+                        isTtsSpeaking = false
+                    }
+                })
+            }
+        }
+        engine
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            try {
+                ttsEngine?.stop()
+                ttsEngine?.shutdown()
+            } catch (_: Exception) {}
+        }
+    }
+
+    LaunchedEffect(voiceSpeakEvent) {
+        val event = voiceSpeakEvent ?: return@LaunchedEffect
+        val utteranceId = "ft_voice_${event.first}"
+        isTtsSpeaking = true
+        ttsEngine?.speak(event.second, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+    }
 
     val audioPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
@@ -412,8 +474,8 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
     }
 
     // Непрерывный онлайн-движок распознавания речи Google (запускается автоматически после ON_RESUME окна)
-    DisposableEffect(isVoiceListening, isAppResumed, showSettingsDialog) {
-        if (!isVoiceListening || !isAppResumed || showSettingsDialog) {
+    DisposableEffect(isVoiceListening, isAppResumed, showSettingsDialog, isTtsSpeaking) {
+        if (!isVoiceListening || !isAppResumed || showSettingsDialog || isTtsSpeaking) {
             onDispose {}
         } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -604,9 +666,25 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                     }
 
                     if (isVoiceListening || lastVoiceFeedback != null) {
+                        val bannerBg = when {
+                            lastVoiceSuccess -> Color(0xFFE8F5E9)
+                            isVoiceListening -> Color(0xFFFFEBEE)
+                            else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+                        }
+                        val bannerBorder = when {
+                            lastVoiceSuccess -> BorderStroke(1.5.dp, Color(0xFF2E7D32))
+                            isVoiceListening -> BorderStroke(1.dp, Color(0xFFEF9A9A))
+                            else -> BorderStroke(1.dp, Color.LightGray)
+                        }
+                        val bannerTextColor = when {
+                            lastVoiceSuccess -> Color(0xFF1B5E20)
+                            isVoiceListening -> Color(0xFFB71C1C)
+                            else -> MaterialTheme.colorScheme.onSurface
+                        }
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = if (isVoiceListening) Color(0xFFFFEBEE) else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                            color = bannerBg,
+                            border = bannerBorder,
                             modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
                         ) {
                             Row(
@@ -615,10 +693,10 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = lastVoiceFeedback ?: "Слушаю (экран активен): скажите «Добавить [продукт] [вес]» или «Стоп»",
+                                    text = lastVoiceFeedback ?: "Слушаю (экран активен): скажите «Добавить [продукт] [вес/порций]» или «Стоп»",
                                     fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = if (isVoiceListening) Color(0xFFB71C1C) else MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = if (lastVoiceSuccess) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = bannerTextColor,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
@@ -2999,6 +3077,7 @@ fun SettingsDialog(
     val nutrientDisplayMode by vm.nutrientDisplayMode.collectAsState()
     val showNutrientProgressFill by vm.showNutrientProgressFill.collectAsState()
     val voiceInputAutoStart by vm.voiceInputAutoStart.collectAsState()
+    val voiceFeedbackTtsEnabled by vm.voiceFeedbackTtsEnabled.collectAsState()
     val editableNorms = remember { mutableStateListOf<NutrientNorm>().apply { addAll(savedNorms) } }
 
     var isMale by remember { mutableStateOf(savedProfile.isMale) }
@@ -3392,6 +3471,36 @@ fun SettingsDialog(
                             Switch(
                                 checked = voiceInputAutoStart,
                                 onCheckedChange = { vm.setVoiceInputAutoStart(it) }
+                            )
+                        }
+
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 6.dp),
+                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.15f)
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(
+                                    text = "Голосовой ответ при добавлении продукта",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    lineHeight = 14.sp
+                                )
+                                Text(
+                                    text = "Озвучивает женским голосом название и добавленный вес/порции",
+                                    fontSize = 10.sp,
+                                    color = Color.DarkGray,
+                                    lineHeight = 13.sp
+                                )
+                            }
+                            Switch(
+                                checked = voiceFeedbackTtsEnabled,
+                                onCheckedChange = { vm.setVoiceFeedbackTtsEnabled(it) }
                             )
                         }
                     }

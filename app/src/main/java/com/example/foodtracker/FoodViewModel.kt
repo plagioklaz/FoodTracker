@@ -902,11 +902,20 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
     private val _voiceInputAutoStart = MutableStateFlow(prefs.getBoolean("voice_input_auto_start", false))
     val voiceInputAutoStart: StateFlow<Boolean> = _voiceInputAutoStart.asStateFlow()
 
+    private val _voiceFeedbackTtsEnabled = MutableStateFlow(prefs.getBoolean("voice_feedback_tts", true))
+    val voiceFeedbackTtsEnabled: StateFlow<Boolean> = _voiceFeedbackTtsEnabled.asStateFlow()
+
     private val _isVoiceListening = MutableStateFlow(prefs.getBoolean("voice_input_auto_start", false))
     val isVoiceListening: StateFlow<Boolean> = _isVoiceListening.asStateFlow()
 
     private val _lastVoiceFeedback = MutableStateFlow<String?>(null)
     val lastVoiceFeedback: StateFlow<String?> = _lastVoiceFeedback.asStateFlow()
+
+    private val _lastVoiceSuccess = MutableStateFlow(false)
+    val lastVoiceSuccess: StateFlow<Boolean> = _lastVoiceSuccess.asStateFlow()
+
+    private val _voiceSpeakEvent = MutableStateFlow<Pair<Long, String>?>(null)
+    val voiceSpeakEvent: StateFlow<Pair<Long, String>?> = _voiceSpeakEvent.asStateFlow()
 
     fun setVoiceInputAutoStart(enabled: Boolean) {
         prefs.edit().putBoolean("voice_input_auto_start", enabled).apply()
@@ -914,9 +923,66 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         _isVoiceListening.value = enabled
     }
 
+    fun setVoiceFeedbackTtsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("voice_feedback_tts", enabled).apply()
+        _voiceFeedbackTtsEnabled.value = enabled
+    }
+
     fun setVoiceListening(active: Boolean) {
         _isVoiceListening.value = active
-        if (!active) _lastVoiceFeedback.value = null
+        if (!active) {
+            _lastVoiceFeedback.value = null
+            _lastVoiceSuccess.value = false
+        }
+    }
+
+    private fun phoneticNormalize(word: String): String {
+        var w = word.lowercase().replace('ё', 'е').trim()
+        // Сводим беглые гласные и окончания ед./мн. числа ("огурец" / "огурцы", "фриллис" / "фрилес")
+        w = w.replace("ец", "ц").replace("иц", "ц")
+        w = w.replace("лл", "л").replace("сс", "с").replace("нн", "н").replace("тт", "т").replace("мм", "м").replace("пп", "п")
+        w = w.replace('е', 'и').replace('я', 'и').replace('ы', 'и').replace('о', 'а').replace('ю', 'у')
+        val suffixes = listOf("ами", "ями", "ов", "ев", "ей", "ий", "ый", "ой", "ая", "яя", "ое", "ее", "ие", "ые", "ом", "ем", "ах", "ях", "ам", "ям", "у", "ю", "а", "я", "и", "е")
+        for (suf in suffixes) {
+            if (w.length > suf.length + 2 && w.endsWith(suf)) {
+                w = w.dropLast(suf.length)
+                break
+            }
+        }
+        return w
+    }
+
+    private fun levenshteinDistance(a: String, b: String): Int {
+        if (a == b) return 0
+        if (a.isEmpty()) return b.length
+        if (b.isEmpty()) return a.length
+        val dp = IntArray(b.length + 1) { it }
+        for (i in 1..a.length) {
+            var prev = dp[0]
+            dp[0] = i
+            for (j in 1..b.length) {
+                val temp = dp[j]
+                dp[j] = if (a[i - 1] == b[j - 1]) prev else 1 + minOf(prev, dp[j], dp[j - 1])
+                prev = temp
+            }
+        }
+        return dp[b.length]
+    }
+
+    private fun formatSpokenAmount(valNum: Float, unitNominative: String, unitGenitiveSg: String, unitGenitivePl: String): String {
+        val intPart = valNum.toInt()
+        if (valNum % 1f == 0f) {
+            val mod100 = intPart % 100
+            val mod10 = intPart % 10
+            val word = when {
+                mod100 in 11..14 -> unitGenitivePl
+                mod10 == 1 -> unitNominative
+                mod10 in 2..4 -> unitGenitiveSg
+                else -> unitGenitivePl
+            }
+            return "$intPart $word"
+        }
+        return "${String.format(java.util.Locale.US, "%.1f", valNum).replace('.', ',')} $unitGenitiveSg"
     }
 
     fun processVoiceCommand(
@@ -929,6 +995,7 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
 
         val closeAppPhrases = listOf("закрыть приложение", "закрой приложение", "выйти из приложения")
         if (closeAppPhrases.any { norm.contains(it) }) {
+            _lastVoiceSuccess.value = true
             _lastVoiceFeedback.value = "Голосовой ввод завершён, закрываю..."
             onCloseApp()
             return
@@ -939,6 +1006,7 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
             "все введено", "больше не надо", "выключи микрофон", "отключи голос"
         )
         if (stopPhrases.any { norm.contains(it) }) {
+            _lastVoiceSuccess.value = true
             _lastVoiceFeedback.value = "Голосовой ввод остановлен"
             onStopListening()
             return
@@ -947,6 +1015,7 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         val addTriggers = listOf("добавить ", "добавь ", "внести ", "внеси ", "записать ", "запиши ")
         val matchedTrigger = addTriggers.firstOrNull { norm.startsWith(it) || norm.contains(" $it") }
         if (matchedTrigger == null) {
+            _lastVoiceSuccess.value = false
             _lastVoiceFeedback.value = "Услышано: «$rawTranscript» (начните со слова «Добавить»)"
             return
         }
@@ -960,6 +1029,7 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
             "два" to "2", "две" to "2", "пару" to "2",
             "три" to "3", "четыре" to "4", "пять" to "5", "шесть" to "6",
             "семь" to "7", "восемь" to "8", "девять" to "9", "десять" to "10",
+            "одиннадцать" to "11", "двенадцать" to "12", "тринадцать" to "13", "четырнадцать" to "14",
             "пятнадцать" to "15", "двадцать" to "20", "двадцать пять" to "25",
             "тридцать" to "30", "сорок" to "40", "пятьдесят" to "50",
             "шестьдесят" to "60", "семьдесят" to "70", "восемьдесят" to "80", "девяносто" to "90",
@@ -976,16 +1046,24 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         val matches = qtyRegex.findAll(tokenized).toList()
         val qtyMatch = matches.lastOrNull()
 
-        var amountVal = 100f
+        val hasExplicitQty: Boolean
+        var amountVal = 1f
         var isPortionUnit = false
         var productQuery = tokenized
 
         if (qtyMatch != null) {
+            hasExplicitQty = true
             amountVal = qtyMatch.groupValues[1].replace(",", ".").toFloatOrNull() ?: 100f
             val unitWord = qtyMatch.groupValues[2]
+            // Если сказано просто число без слова ("Добавить огурец 256"), это граммы (isPortionUnit = false)
             isPortionUnit = unitWord.startsWith("порци") || unitWord.startsWith("штук") || unitWord == "шт" ||
                 unitWord.startsWith("капсул") || unitWord.startsWith("таблет") || unitWord.startsWith("капл") || unitWord == "кап"
             productQuery = (tokenized.substring(0, qtyMatch.range.first) + " " + tokenized.substring(qtyMatch.range.last + 1)).trim()
+        } else {
+            // Если число вообще не указано ("Добавить соль"), по умолчанию добавляем 1 порцию!
+            hasExplicitQty = false
+            amountVal = 1f
+            isPortionUnit = true
         }
 
         val cleanQuery = productQuery
@@ -994,22 +1072,35 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
             .split(" ").filter { it.isNotBlank() }.joinToString(" ")
 
         if (cleanQuery.isBlank()) {
+            _lastVoiceSuccess.value = false
             _lastVoiceFeedback.value = "Не распознано название продукта в «$rawTranscript»"
             return
         }
 
         val allProds = products.value.filter { it.usageCount >= 0 }
         val queryWords = cleanQuery.split(" ").filter { it.length >= 2 }
+        val queryPhoneticWords = queryWords.map { phoneticNormalize(it) }
 
         val candidates = allProds.filter { p ->
             val pNorm = p.name.lowercase().replace('ё', 'е')
-            pNorm.contains(cleanQuery) || (queryWords.isNotEmpty() && queryWords.all { qw ->
-                val stem = if (qw.length >= 5) qw.substring(0, qw.length - 1) else qw
-                pNorm.contains(stem)
-            })
+            if (pNorm.contains(cleanQuery)) return@filter true
+            if (queryWords.isEmpty()) return@filter false
+
+            val prodWords = pNorm.replace("(", " ").replace(")", " ").split(" ").filter { it.length >= 2 }
+            val prodPhoneticWords = prodWords.map { phoneticNormalize(it) }
+
+            queryPhoneticWords.all { qPhon ->
+                prodPhoneticWords.any { pPhon ->
+                    pPhon == qPhon ||
+                        (qPhon.length >= 3 && pPhon.startsWith(qPhon)) ||
+                        (pPhon.length >= 3 && qPhon.startsWith(pPhon)) ||
+                        (qPhon.length >= 4 && pPhon.length >= 4 && levenshteinDistance(qPhon, pPhon) <= 1)
+                }
+            }
         }
 
         if (candidates.isEmpty()) {
+            _lastVoiceSuccess.value = false
             _lastVoiceFeedback.value = "Продукт «$cleanQuery» не найден в базе"
             return
         }
@@ -1020,19 +1111,46 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
             (lastDiaryTs.toLong() * 10000L) + prod.usageCount.toLong()
         } ?: candidates.first()
 
-        val finalGrams = when {
-            selectedProduct.isPieces -> amountVal
-            isPortionUnit -> {
-                val pW = selectedProduct.portionWeightGrams?.takeIf { it > 0f } ?: 100f
-                amountVal * pW
+        val finalGrams: Float
+        val spokenPhrase: String
+        val uiBadgeText: String
+
+        if (selectedProduct.isPieces) {
+            // Для БАДов в штуках/каплях: если доза не сказана ("Добавить Вигантол"), берём 1 приём из карточки
+            val pDose = selectedProduct.portionWeightGrams?.takeIf { it > 0f } ?: 1f
+            val piecesCount = if (!hasExplicitQty) pDose else amountVal
+            finalGrams = piecesCount
+            val isDrops = try {
+                selectedProduct.recipeJson.contains("\"isDrops\":true")
+            } catch (_: Exception) { false }
+            val spokenQty = if (isDrops) {
+                formatSpokenAmount(piecesCount, "капля", "капли", "капель")
+            } else {
+                formatSpokenAmount(piecesCount, "штука", "штуки", "штук")
             }
-            else -> amountVal
+            uiBadgeText = "✓ Добавлено: ${selectedProduct.name} ($spokenQty)"
+            spokenPhrase = "Продукт ${selectedProduct.name} добавлен, $spokenQty"
+        } else if (isPortionUnit) {
+            val pW = selectedProduct.portionWeightGrams?.takeIf { it > 0f } ?: 100f
+            finalGrams = amountVal * pW
+            val spokenPortions = formatSpokenAmount(amountVal, "порция", "порции", "порций")
+            val fmtGrams = if (finalGrams % 1f == 0f) finalGrams.toInt().toString() else String.format(java.util.Locale.US, "%.1f", finalGrams)
+            uiBadgeText = "✓ Добавлено: ${selectedProduct.name} ($spokenPortions • $fmtGrams г)"
+            spokenPhrase = "Продукт ${selectedProduct.name} добавлен, $spokenPortions"
+        } else {
+            finalGrams = amountVal
+            val spokenGrams = formatSpokenAmount(finalGrams, "грамм", "грамма", "грамм")
+            val fmtGrams = if (finalGrams % 1f == 0f) finalGrams.toInt().toString() else String.format(java.util.Locale.US, "%.1f", finalGrams)
+            uiBadgeText = "✓ Добавлено: ${selectedProduct.name} ($fmtGrams г)"
+            spokenPhrase = "Продукт ${selectedProduct.name} добавлен, $spokenGrams"
         }
 
         addFoodToDiary(selectedProduct, finalGrams)
-        val unitLbl = if (selectedProduct.isPieces) "шт." else "г"
-        val fmtQty = if (finalGrams % 1f == 0f) finalGrams.toInt().toString() else String.format(java.util.Locale.US, "%.1f", finalGrams)
-        _lastVoiceFeedback.value = "✓ Добавлено: ${selectedProduct.name} ($fmtQty $unitLbl)"
+        _lastVoiceSuccess.value = true
+        _lastVoiceFeedback.value = uiBadgeText
+        if (_voiceFeedbackTtsEnabled.value) {
+            _voiceSpeakEvent.value = System.currentTimeMillis() to spokenPhrase
+        }
     }
 
     fun addFoodToDiary(product: Product, grams: Float) {
