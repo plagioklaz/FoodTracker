@@ -132,6 +132,15 @@ data class DailySummary(
     val nutrients: List<DailyNutrientTotal> = emptyList()
 )
 
+data class VoiceSpeechRequest(
+    val id: Long = System.currentTimeMillis(),
+    val fallbackText: String,
+    val productId: Int? = null,
+    val amount: Float? = null,
+    val unitType: String? = null, // "g", "p", "d", "s"
+    val specialKey: String? = null // "bon_appetit"
+)
+
 class FoodViewModel(application: Application) : AndroidViewModel(application) {
     private val dao = AppDatabase.getDatabase(application).foodDao()
     val parser = ProductParser(application)
@@ -905,6 +914,32 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
     private val _voiceFeedbackTtsEnabled = MutableStateFlow(prefs.getBoolean("voice_feedback_tts", true))
     val voiceFeedbackTtsEnabled: StateFlow<Boolean> = _voiceFeedbackTtsEnabled.asStateFlow()
 
+    private val _ttsEnginePackage = MutableStateFlow(prefs.getString("tts_engine_pkg", "") ?: "")
+    val ttsEnginePackage: StateFlow<String> = _ttsEnginePackage.asStateFlow()
+
+    private val _ttsPitch = MutableStateFlow(prefs.getFloat("tts_pitch", 1.85f))
+    val ttsPitch: StateFlow<Float> = _ttsPitch.asStateFlow()
+
+    private val _ttsSpeed = MutableStateFlow(prefs.getFloat("tts_speed", 1.05f))
+    val ttsSpeed: StateFlow<Float> = _ttsSpeed.asStateFlow()
+
+    fun setTtsEnginePackage(pkg: String) {
+        prefs.edit().putString("tts_engine_pkg", pkg).apply()
+        _ttsEnginePackage.value = pkg
+    }
+
+    fun setTtsPitch(pitch: Float) {
+        val clamped = pitch.coerceIn(0.5f, 2.2f)
+        prefs.edit().putFloat("tts_pitch", clamped).apply()
+        _ttsPitch.value = clamped
+    }
+
+    fun setTtsSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.6f, 1.6f)
+        prefs.edit().putFloat("tts_speed", clamped).apply()
+        _ttsSpeed.value = clamped
+    }
+
     private val _isVoiceListening = MutableStateFlow(prefs.getBoolean("voice_input_auto_start", false))
     val isVoiceListening: StateFlow<Boolean> = _isVoiceListening.asStateFlow()
 
@@ -914,8 +949,8 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
     private val _lastVoiceSuccess = MutableStateFlow(false)
     val lastVoiceSuccess: StateFlow<Boolean> = _lastVoiceSuccess.asStateFlow()
 
-    private val _voiceSpeakEvent = MutableStateFlow<Pair<Long, String>?>(null)
-    val voiceSpeakEvent: StateFlow<Pair<Long, String>?> = _voiceSpeakEvent.asStateFlow()
+    private val _voiceSpeakEvent = MutableStateFlow<VoiceSpeechRequest?>(null)
+    val voiceSpeakEvent: StateFlow<VoiceSpeechRequest?> = _voiceSpeakEvent.asStateFlow()
 
     fun setVoiceInputAutoStart(enabled: Boolean) {
         prefs.edit().putBoolean("voice_input_auto_start", enabled).apply()
@@ -924,7 +959,7 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun speakTestPhrase(phrase: String) {
-        _voiceSpeakEvent.value = System.currentTimeMillis() to phrase
+        _voiceSpeakEvent.value = VoiceSpeechRequest(fallbackText = phrase)
     }
 
     fun setVoiceFeedbackTtsEnabled(enabled: Boolean) {
@@ -1005,7 +1040,7 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
             _lastVoiceSuccess.value = true
             _lastVoiceFeedback.value = "Приятного аппетита! Закрываю приложение..."
             if (_voiceFeedbackTtsEnabled.value) {
-                _voiceSpeakEvent.value = System.currentTimeMillis() to "Приятного аппетита!"
+                _voiceSpeakEvent.value = VoiceSpeechRequest(fallbackText = "Приятного аппетита!", specialKey = "bon_appetit")
             }
             onCloseApp()
             return
@@ -1168,15 +1203,18 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         val finalGrams: Float
         val spokenPhrase: String
         val uiBadgeText: String
+        val chunkAmount: Float
+        val chunkUnitType: String
 
         if (selectedProduct.isPieces) {
-            // Для БАДов в штуках/каплях: если доза не сказана ("Добавить Вигантол"), берём 1 приём из карточки
             val pDose = selectedProduct.portionWeightGrams?.takeIf { it > 0f } ?: 1f
             val piecesCount = if (!hasExplicitQty) pDose else amountVal
             finalGrams = piecesCount
+            chunkAmount = piecesCount
             val isDrops = try {
                 selectedProduct.recipeJson.contains("\"isDrops\":true")
             } catch (_: Exception) { false }
+            chunkUnitType = if (isDrops) "d" else "s"
             val spokenQty = if (isDrops) {
                 formatSpokenAmount(piecesCount, "капля", "капли", "капель")
             } else {
@@ -1187,12 +1225,16 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         } else if (isPortionUnit) {
             val pW = selectedProduct.portionWeightGrams?.takeIf { it > 0f } ?: 100f
             finalGrams = amountVal * pW
+            chunkAmount = amountVal
+            chunkUnitType = "p"
             val spokenPortions = formatSpokenAmount(amountVal, "порция", "порции", "порций")
             val fmtGrams = if (finalGrams % 1f == 0f) finalGrams.toInt().toString() else String.format(java.util.Locale.US, "%.1f", finalGrams)
             uiBadgeText = "✓ Добавлено: ${selectedProduct.name} ($spokenPortions • $fmtGrams г)"
             spokenPhrase = "Продукт ${selectedProduct.name} добавлен, $spokenPortions"
         } else {
             finalGrams = amountVal
+            chunkAmount = finalGrams
+            chunkUnitType = "g"
             val spokenGrams = formatSpokenAmount(finalGrams, "грамм", "грамма", "грамм")
             val fmtGrams = if (finalGrams % 1f == 0f) finalGrams.toInt().toString() else String.format(java.util.Locale.US, "%.1f", finalGrams)
             uiBadgeText = "✓ Добавлено: ${selectedProduct.name} ($fmtGrams г)"
@@ -1212,7 +1254,12 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
                 .replace("B3", "Б три", ignoreCase = true)
                 .replace("B2", "Б два", ignoreCase = true)
                 .replace("B1", "Б один", ignoreCase = true)
-            _voiceSpeakEvent.value = System.currentTimeMillis() to naturalRuPhrase
+            _voiceSpeakEvent.value = VoiceSpeechRequest(
+                fallbackText = naturalRuPhrase,
+                productId = selectedProduct.id,
+                amount = chunkAmount,
+                unitType = chunkUnitType
+            )
         }
     }
 

@@ -367,8 +367,10 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
     val summary by vm.dailySummary.collectAsState()
     val nutrientDisplayMode by vm.nutrientDisplayMode.collectAsState()
     val showNutrientProgressFill by vm.showNutrientProgressFill.collectAsState()
+    val settingsScope = rememberCoroutineScope()
     val voiceInputAutoStart by vm.voiceInputAutoStart.collectAsState()
     val voiceFeedbackTtsEnabled by vm.voiceFeedbackTtsEnabled.collectAsState()
+
     val diary by vm.selectedDayDiary.collectAsState()
     val products by vm.products.collectAsState()
     val searchQuery by vm.searchQuery.collectAsState()
@@ -379,6 +381,9 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
     val lastVoiceFeedback by vm.lastVoiceFeedback.collectAsState()
     val lastVoiceSuccess by vm.lastVoiceSuccess.collectAsState()
     val voiceSpeakEvent by vm.voiceSpeakEvent.collectAsState()
+    val ttsEnginePackage by vm.ttsEnginePackage.collectAsState()
+    val ttsPitch by vm.ttsPitch.collectAsState()
+    val ttsSpeed by vm.ttsSpeed.collectAsState()
     var isTtsSpeaking by remember { mutableStateOf(false) }
     var pendingAppExit by remember { mutableStateOf(false) }
 
@@ -421,9 +426,11 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
         engine.setSpeechRate(0.90f)
     }
 
-    val ttsEngine = remember {
+    val appCoroutineScope = rememberCoroutineScope()
+    val opusPackManager = remember { OpusVoicePackManager(context) }
+    val ttsEngine = remember(ttsEnginePackage) {
         var engine: TextToSpeech? = null
-        engine = TextToSpeech(context) { status ->
+        val listener = TextToSpeech.OnInitListener { status ->
             if (status == TextToSpeech.SUCCESS) {
                 selectBestFemaleRussianVoice(engine)
                 engine?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -440,6 +447,11 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                 })
             }
         }
+        engine = if (ttsEnginePackage.isNotBlank()) {
+            TextToSpeech(context, listener, ttsEnginePackage)
+        } else {
+            TextToSpeech(context, listener)
+        }
         engine
     }
 
@@ -454,20 +466,67 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
 
     LaunchedEffect(voiceSpeakEvent) {
         val event = voiceSpeakEvent ?: return@LaunchedEffect
-        val textToSpeak = event.second
-        val utteranceId = "ft_voice_${event.first}"
+        val textToSpeak = event.fallbackText
+        val utteranceId = "ft_voice_${event.id}"
 
         isTtsSpeaking = true
+        val chunkSequence = opusPackManager.buildChunkSequenceForEvent(
+            productId = event.productId,
+            amount = event.amount,
+            unitType = event.unitType,
+            specialKey = event.specialKey
+        )
+        if (chunkSequence != null) {
+            opusPackManager.playChunkSequence(chunkSequence) {
+                isTtsSpeaking = false
+            }
+            return@LaunchedEffect
+        }
+
         selectBestFemaleRussianVoice(ttsEngine)
-        ttsEngine?.setPitch(1.85f)
-        ttsEngine?.setSpeechRate(1.05f)
+        ttsEngine?.setPitch(ttsPitch)
+        ttsEngine?.setSpeechRate(ttsSpeed)
         ttsEngine?.setAudioAttributes(
             AudioAttributes.Builder()
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                 .setUsage(AudioAttributes.USAGE_MEDIA)
                 .build()
         )
-        ttsEngine?.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+        val voicePackDir = File(context.filesDir, "voice_pack")
+        val normalizedFileKey = textToSpeak.lowercase().replace('ё', 'е')
+            .replace(Regex("[^a-zа-я0-9]+"), "_").trim('_')
+        val customAudioFile = listOf("mp3", "wav", "ogg", "m4a")
+            .map { ext -> File(voicePackDir, "$normalizedFileKey.$ext") }
+            .firstOrNull { it.exists() && it.length() > 200L }
+
+        if (customAudioFile != null) {
+            try {
+                MediaPlayer().apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .build()
+                    )
+                    setDataSource(customAudioFile.absolutePath)
+                    setOnPreparedListener { it.start() }
+                    setOnCompletionListener {
+                        isTtsSpeaking = false
+                        try { it.release() } catch (_: Exception) {}
+                    }
+                    setOnErrorListener { p, _, _ ->
+                        isTtsSpeaking = false
+                        try { p.release() } catch (_: Exception) {}
+                        true
+                    }
+                    prepareAsync()
+                }
+            } catch (_: Exception) {
+                ttsEngine?.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+            }
+        } else {
+            ttsEngine?.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+        }
 
         // Защитный сброс флага речи на случай, если системный синтезатор не вызвал onDone
         kotlinx.coroutines.delay(2200)
@@ -1388,6 +1447,15 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
             },
             onSave = { savedProd ->
                 vm.saveProduct(savedProd)
+                val engineRef = ttsEngine
+                if (engineRef != null && opusPackManager.hasPackInstalled()) {
+                    appCoroutineScope.launch {
+                        kotlinx.coroutines.delay(400)
+                        val savedProd = products.firstOrNull { it.name == savedProd.name } ?: savedProd
+                        selectBestFemaleRussianVoice(engineRef)
+                        opusPackManager.ensureProductChunk(engineRef, savedProd)
+                    }
+                }
                 isCreatingNewProduct = false; editingProduct = null; prefilledData = null; startCameraImmediately = false
             },
             onDelete = editingProduct?.let { prod -> { vm.deleteProduct(prod); editingProduct = null } }
@@ -3125,6 +3193,7 @@ fun ProductEditorDialog(
 @Composable
 fun SettingsDialog(
     vm: FoodViewModel,
+    ttsEngine: TextToSpeech? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -3132,8 +3201,26 @@ fun SettingsDialog(
     val savedProfile by vm.userProfile.collectAsState()
     val nutrientDisplayMode by vm.nutrientDisplayMode.collectAsState()
     val showNutrientProgressFill by vm.showNutrientProgressFill.collectAsState()
+    val settingsScope = rememberCoroutineScope()
     val voiceInputAutoStart by vm.voiceInputAutoStart.collectAsState()
     val voiceFeedbackTtsEnabled by vm.voiceFeedbackTtsEnabled.collectAsState()
+    val ttsEnginePackage by vm.ttsEnginePackage.collectAsState()
+    val ttsPitch by vm.ttsPitch.collectAsState()
+    val ttsSpeed by vm.ttsSpeed.collectAsState()
+    var engineDropdownExpanded by remember { mutableStateOf(false) }
+
+    val availableTtsEngines = remember(ttsEngine) {
+        val list = mutableListOf("" to "Системный движок по умолчанию")
+        try {
+            ttsEngine?.engines?.forEach { info ->
+                if (info.name.isNotBlank()) {
+                    val label = info.label.ifBlank { info.name }
+                    list.add(info.name to label)
+                }
+            }
+        } catch (_: Exception) {}
+        list
+    }
     val editableNorms = remember { mutableStateListOf<NutrientNorm>().apply { addAll(savedNorms) } }
 
     var isMale by remember { mutableStateOf(savedProfile.isMale) }
@@ -3561,30 +3648,158 @@ fun SettingsDialog(
                         }
 
                         if (voiceFeedbackTtsEnabled) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                OutlinedButton(
-                                    onClick = {
-                                        vm.speakTestPhrase("Продукт салат Фриллис добавлен, сто грамм. Приятного аппетита!")
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                    modifier = Modifier.weight(1f).height(30.dp)
-                                ) {
-                                    Text("Проверить голос", fontSize = 11.sp)
+                                // Выбор установленного в телефоне TTS-движка
+                                Box(modifier = Modifier.fillMaxWidth()) {
+                                    val activeEngineLabel = availableTtsEngines.firstOrNull { it.first == ttsEnginePackage }?.second
+                                        ?: ttsEnginePackage.ifBlank { "Системный движок по умолчанию" }
+                                    OutlinedButton(
+                                        onClick = { engineDropdownExpanded = true },
+                                        shape = RoundedCornerShape(8.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier.fillMaxWidth().height(34.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "Движок: $activeEngineLabel",
+                                                fontSize = 11.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                    DropdownMenu(
+                                        expanded = engineDropdownExpanded,
+                                        onDismissRequest = { engineDropdownExpanded = false }
+                                    ) {
+                                        availableTtsEngines.forEach { (pkg, label) ->
+                                            DropdownMenuItem(
+                                                text = { Text(label, fontSize = 12.sp) },
+                                                onClick = {
+                                                    vm.setTtsEnginePackage(pkg)
+                                                    engineDropdownExpanded = false
+                                                }
+                                            )
+                                        }
+                                    }
                                 }
-                                OutlinedButton(
-                                    onClick = {
-                                        try {
-                                            context.startActivity(Intent("com.android.settings.TTS_SETTINGS"))
-                                        } catch (_: Exception) {}
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                    modifier = Modifier.weight(1f).height(30.dp)
-                                ) {
-                                    Text("Голоса Android", fontSize = 11.sp)
+
+                                // Ползунок тона голоса (Pitch)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = String.format(Locale.US, "Тон: %.2f", ttsPitch),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.width(68.dp)
+                                    )
+                                    Slider(
+                                        value = ttsPitch,
+                                        onValueChange = { vm.setTtsPitch(it) },
+                                        valueRange = 0.50f..2.20f,
+                                        modifier = Modifier.weight(1f).height(28.dp)
+                                    )
                                 }
+
+                                // Ползунок скорости речи (Speed)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = String.format(Locale.US, "Темп: %.2f", ttsSpeed),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.width(68.dp)
+                                    )
+                                    Slider(
+                                        value = ttsSpeed,
+                                        onValueChange = { vm.setTtsSpeed(it) },
+                                        valueRange = 0.60f..1.60f,
+                                        modifier = Modifier.weight(1f).height(28.dp)
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            vm.speakTestPhrase("Продукт салат Фриллис добавлен, сто грамм. Приятного аппетита!")
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                        modifier = Modifier.weight(1f).height(30.dp)
+                                    ) {
+                                        Text("Проверить голос", fontSize = 11.sp)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            try {
+                                                context.startActivity(Intent("com.android.settings.TTS_SETTINGS"))
+                                            } catch (_: Exception) {}
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                        modifier = Modifier.weight(1f).height(30.dp)
+                                    ) {
+                                        Text("Движки Android", fontSize = 11.sp)
+                                    }
+                                }
+
+                                val opusMgr = remember { OpusVoicePackManager(context) }
+                                var isGeneratingOpus by remember { mutableStateOf(false) }
+                                var opusStatusText by remember {
+                                    val (cnt, bytes) = opusMgr.getPackStats()
+                                    mutableStateOf(
+                                        if (cnt > 0) "Opus-пакет готов ($cnt чанков, ${bytes / 1024} КБ)"
+                                        else "Сначала подстройте голос, затем сгенерируйте Opus-пакет"
+                                    )
+                                }
+                                val allDbProducts by vm.products.collectAsState()
+
+                                FilledTonalButton(
+                                    onClick = {
+                                        val engineRef = ttsEngine
+                                        if (engineRef != null && !isGeneratingOpus) {
+                                            isGeneratingOpus = true
+                                            opusStatusText = "Подготовка чанков..."
+                                            settingsScope.launch {
+                                                engineRef.setPitch(ttsPitch)
+                                                engineRef.setSpeechRate(ttsSpeed)
+                                                val created = opusMgr.generateFullPack(
+                                                    tts = engineRef,
+                                                    products = allDbProducts,
+                                                    onProgress = { cur, tot, _ ->
+                                                        opusStatusText = "Генерация Opus: $cur из $tot..."
+                                                    }
+                                                )
+                                                val (cnt, bytes) = opusMgr.getPackStats()
+                                                isGeneratingOpus = false
+                                                opusStatusText = "Готово: $cnt чанков (${bytes / 1024} КБ)"
+                                                Toast.makeText(context, "Голосовой пакет Opus готов ($created файлов)!", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    },
+                                    enabled = !isGeneratingOpus,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                    modifier = Modifier.fillMaxWidth().height(32.dp)
+                                ) {
+                                    Text(
+                                        text = if (isGeneratingOpus) opusStatusText else "Сгенерировать голосовой пакет (Opus)",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                Text(
+                                    text = opusStatusText,
+                                    fontSize = 10.sp,
+                                    color = Color.DarkGray
+                                )
                             }
                         }
                     }
