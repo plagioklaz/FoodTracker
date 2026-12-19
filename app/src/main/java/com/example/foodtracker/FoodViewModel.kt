@@ -923,6 +923,10 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         _isVoiceListening.value = enabled
     }
 
+    fun speakTestPhrase(phrase: String) {
+        _voiceSpeakEvent.value = System.currentTimeMillis() to phrase
+    }
+
     fun setVoiceFeedbackTtsEnabled(enabled: Boolean) {
         prefs.edit().putBoolean("voice_feedback_tts", enabled).apply()
         _voiceFeedbackTtsEnabled.value = enabled

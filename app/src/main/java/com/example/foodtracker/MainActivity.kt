@@ -5,6 +5,8 @@ import android.app.Activity
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.view.WindowManager
@@ -415,8 +417,8 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
         if (bestVoice != null) {
             engine.voice = bestVoice
         }
-        engine.setPitch(1.14f)
-        engine.setSpeechRate(0.96f)
+        engine.setPitch(1.26f)
+        engine.setSpeechRate(0.90f)
     }
 
     val ttsEngine = remember {
@@ -450,12 +452,83 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
         }
     }
 
+    var activeMediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+
     LaunchedEffect(voiceSpeakEvent) {
         val event = voiceSpeakEvent ?: return@LaunchedEffect
+        val textToSpeak = event.second
         val utteranceId = "ft_voice_${event.first}"
-        selectBestFemaleRussianVoice(ttsEngine)
+
+        try {
+            activeMediaPlayer?.stop()
+            activeMediaPlayer?.release()
+            activeMediaPlayer = null
+        } catch (_: Exception) {}
+
         isTtsSpeaking = true
-        ttsEngine?.speak(event.second, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+
+        // Пробуем получить мягкий бархатистый женский нейросетевой голос (Google Translate / TTS female stream) с плавным темпом
+        val mp3File = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                val encoded = java.net.URLEncoder.encode(textToSpeak, "UTF-8")
+                val urlStr = "https://google.com"
+                val conn = (java.net.URL(urlStr).openConnection() as java.net.HttpURLConnection).apply {
+                    connectTimeout = 2500
+                    readTimeout = 3500
+                    setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
+                    setRequestProperty("Referer", "https://google.com")
+                }
+                if (conn.responseCode == 200) {
+                    val outFile = File(context.cacheDir, "tts_female_voice.mp3")
+                    conn.inputStream.use { inp ->
+                        outFile.outputStream().use { out -> inp.copyTo(out) }
+                    }
+                    if (outFile.length() > 500L) outFile else null
+                } else null
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        if (mp3File != null) {
+            try {
+                val mp = MediaPlayer().apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                            .build()
+                    )
+                    setDataSource(mp3File.absolutePath)
+                    setOnPreparedListener { player ->
+                        try {
+                            // Чуть более бархатистый, плавный женский тембр (скорость 0.94, высота 1.03)
+                            player.playbackParams = player.playbackParams.setSpeed(0.94f).setPitch(1.03f)
+                        } catch (_: Exception) {}
+                        player.start()
+                    }
+                    setOnCompletionListener { player ->
+                        isTtsSpeaking = false
+                        try { player.release() } catch (_: Exception) {}
+                        if (activeMediaPlayer == player) activeMediaPlayer = null
+                    }
+                    setOnErrorListener { player, _, _ ->
+                        isTtsSpeaking = false
+                        try { player.release() } catch (_: Exception) {}
+                        true
+                    }
+                    prepareAsync()
+                }
+                activeMediaPlayer = mp
+            } catch (_: Exception) {
+                selectBestFemaleRussianVoice(ttsEngine)
+                ttsEngine?.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+            }
+        } else {
+            // Резерв: локальный системный TTS с повышенным женским тембром
+            selectBestFemaleRussianVoice(ttsEngine)
+            ttsEngine?.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+        }
     }
 
     // Гарантированное закрытие приложения после команды "Стоп выход" и окончания фразы "Приятного аппетита!"
@@ -3536,6 +3609,34 @@ fun SettingsDialog(
                                 checked = voiceFeedbackTtsEnabled,
                                 onCheckedChange = { vm.setVoiceFeedbackTtsEnabled(it) }
                             )
+                        }
+
+                        if (voiceFeedbackTtsEnabled) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        vm.speakTestPhrase("Продукт салат Фриллис добавлен, сто грамм. Приятного аппетита!")
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                    modifier = Modifier.weight(1f).height(30.dp)
+                                ) {
+                                    Text("Проверить голос", fontSize = 11.sp)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        try {
+                                            context.startActivity(Intent("com.android.settings.TTS_SETTINGS"))
+                                        } catch (_: Exception) {}
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                    modifier = Modifier.weight(1f).height(30.dp)
+                                ) {
+                                    Text("Голоса Android", fontSize = 11.sp)
+                                }
+                            }
                         }
                     }
                 }
