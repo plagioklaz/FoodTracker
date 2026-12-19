@@ -417,7 +417,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
         if (bestVoice != null) {
             engine.voice = bestVoice
         }
-        engine.setPitch(1.45f)
+        engine.setPitch(1.65f)
         engine.setSpeechRate(0.90f)
     }
 
@@ -477,7 +477,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                     .replace("\"", " ")
                 val ssml = "<speak version='1.0' xmlns='http://w3.org' xml:lang='ru-RU'>" +
                     "<voice name='ru-RU-SvetlanaNeural'>" +
-                    "<prosody pitch='+10Hz' rate='-3%'>$safeText</prosody>" +
+                    "<prosody pitch='+22Hz' rate='-3%'>$safeText</prosody>" +
                     "</voice></speak>"
 
                 val host = "bing.com"
@@ -521,7 +521,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                     setDataSource(mp3File.absolutePath)
                     setOnPreparedListener { player ->
                         try {
-                            player.playbackParams = player.playbackParams.setSpeed(0.98f).setPitch(1.04f)
+                            player.playbackParams = player.playbackParams.setSpeed(0.98f).setPitch(1.12f)
                         } catch (_: Exception) {}
                         player.start()
                     }
@@ -540,7 +540,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                 activeMediaPlayer = mp
             } catch (_: Exception) {
                 selectBestFemaleRussianVoice(ttsEngine)
-                ttsEngine?.setPitch(1.45f)
+                ttsEngine?.setPitch(1.65f)
                 ttsEngine?.setAudioAttributes(AudioAttributes.Builder().setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).setUsage(AudioAttributes.USAGE_MEDIA).build())
                 ttsEngine?.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
                 kotlinx.coroutines.delay(2500)
@@ -549,7 +549,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
         } else {
             // Офлайн-резерв: поднимаем тон до 1.45f, чтобы локальный голос звучал максимально высоко и женственно
             selectBestFemaleRussianVoice(ttsEngine)
-            ttsEngine?.setPitch(1.45f)
+            ttsEngine?.setPitch(1.65f)
             ttsEngine?.setAudioAttributes(AudioAttributes.Builder().setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).setUsage(AudioAttributes.USAGE_MEDIA).build())
             ttsEngine?.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
             kotlinx.coroutines.delay(2500)
@@ -557,10 +557,16 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
         }
     }
 
-    // Гарантированное закрытие приложения после команды "Стоп выход" и окончания фразы "Приятного аппетита!"
+    // Гарантированное закрытие приложения после полного окончания фразы "Приятного аппетита!"
     LaunchedEffect(pendingAppExit) {
         if (pendingAppExit) {
-            delay(2000)
+            delay(400)
+            var waitedMs = 0
+            while (isTtsSpeaking && waitedMs < 4500) {
+                delay(150)
+                waitedMs += 150
+            }
+            delay(350)
             (context as? Activity)?.let { act ->
                 act.finishAndRemoveTask()
                 act.finish()
