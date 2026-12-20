@@ -24,16 +24,16 @@ class OpusVoicePackManager(private val context: Context) {
     val packDir: File = File(context.filesDir, "voice_opus_pack").apply { mkdirs() }
 
     private val basePhrases: Map<String, String> = linkedMapOf(
-        "added_m" to "Продукт",
-        "added_verb_m" to "добавлен",
+        "added_m" to "Прод+укт",
+        "added_verb_m" to "доб+авлен",
         "bon_appetit" to "Приятного аппетита!",
         "half" to "половина",
         "g_1" to "грамм",
-        "g_2" to "грамма",
-        "g_5" to "граммов",
-        "p_1" to "порция",
-        "p_2" to "порции",
-        "p_5" to "порций",
+        "g_2" to "гр+амма",
+        "g_5" to "гр+аммов",
+        "p_1" to "п+орция",
+        "p_2" to "п+орции",
+        "p_5" to "п+орций",
         "d_1" to "капля",
         "d_2" to "капли",
         "d_5" to "капель",
@@ -109,6 +109,113 @@ class OpusVoicePackManager(private val context: Context) {
             .trim()
     }
 
+    private suspend fun synthesizeNeuralFemaleToOpus(
+        text: String,
+        pitch: Float,
+        speed: Float,
+        targetOpusFile: File
+    ): Boolean = withContext(Dispatchers.IO) {
+        val tempMp3 = File(context.cacheDir, "neural_tmp_${System.nanoTime()}.mp3")
+        try {
+            val cleanText = text.replace("+", "")
+                .replace("&", " и ")
+                .replace("<", " ")
+                .replace(">", " ")
+                .replace("\"", " ")
+
+            // Переводим ползунки (pitch: 0.5..2.2, speed: 0.6..1.6) в проценты SSML для SvetlanaNeural
+            val pitchPct = ((pitch - 1.0f) * 35f).toInt().coerceIn(-30, 45)
+            val ratePct = ((speed - 1.0f) * 50f).toInt().coerceIn(-35, 50)
+            val pitchSign = if (pitchPct >= 0) "+${pitchPct}%" else "${pitchPct}%"
+            val rateSign = if (ratePct >= 0) "+${ratePct}%" else "${ratePct}%"
+
+            val ssml = "<speak version='1.0' xmlns='http://w3.org' xml:lang='ru-RU'>" +
+                "<voice name='ru-RU-SvetlanaNeural'>" +
+                "<prosody pitch='$pitchSign' rate='$rateSign'>$cleanText</prosody>" +
+                "</voice></speak>"
+
+            val connId = java.util.UUID.randomUUID().toString().replace("-", "")
+            val wsUrl = "wss://bing.com"
+
+            val client = okhttp3.OkHttpClient.Builder()
+                .connectTimeout(6, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+                .build()
+
+            val request = okhttp3.Request.Builder()
+                .url(wsUrl)
+                .header("Pragma", "no-cache")
+                .header("Cache-Control", "no-cache")
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0")
+                .header("Origin", "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold")
+                .build()
+
+            val audioStream = java.io.ByteArrayOutputStream()
+            val doneSignal = CompletableDeferred<Boolean>()
+
+            val ws = client.newWebSocket(request, object : okhttp3.WebSocketListener() {
+                override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) {
+                    val ts = java.time.Instant.now().toString()
+                    val cfgMsg = "X-Timestamp:$ts\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n" +
+                        """{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":false,"wordBoundaryEnabled":false},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}"""
+                    webSocket.send(cfgMsg)
+
+                    val reqId = java.util.UUID.randomUUID().toString().replace("-", "")
+                    val ssmlMsg = "X-RequestId:$reqId\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:$ts\r\nPath:ssml\r\n\r\n$ssml"
+                    webSocket.send(ssmlMsg)
+                }
+
+                override fun onMessage(webSocket: okhttp3.WebSocket, bytes: okio.ByteString) {
+                    val data = bytes.toByteArray()
+                    if (data.size > 2) {
+                        val headerLen = ((data[0].toInt() and 0xFF) shl 8) or (data[1].toInt() and 0xFF)
+                        val audioOffset = 2 + headerLen
+                        if (audioOffset < data.size) {
+                            audioStream.write(data, audioOffset, data.size - audioOffset)
+                        }
+                    }
+                }
+
+                override fun onMessage(webSocket: okhttp3.WebSocket, text: String) {
+                    if (text.contains("Path:turn.end")) {
+                        doneSignal.complete(true)
+                        webSocket.close(1000, "done")
+                    }
+                }
+
+                override fun onFailure(webSocket: okhttp3.WebSocket, t: Throwable, response: okhttp3.Response?) {
+                    doneSignal.complete(false)
+                }
+            })
+
+            val ok = withTimeoutOrNull(8000) { doneSignal.await() } ?: false
+            if (!ok || audioStream.size() < 400) {
+                try { ws.cancel() } catch (_: Exception) {}
+                return@withContext false
+            }
+
+            tempMp3.writeBytes(audioStream.toByteArray())
+            // Сохраняем полученный нейросетевой поток (в файле .opus / mp3 контейнере, который MediaPlayer играет мгновенно)
+            tempMp3.copyTo(targetOpusFile, overwrite = true)
+            return@withContext targetOpusFile.exists() && targetOpusFile.length() > 400L
+        } catch (_: Exception) {
+            return@withContext false
+        } finally {
+            try { tempMp3.delete() } catch (_: Exception) {}
+        }
+    }
+
+    suspend fun previewNeuralVoice(phrase: String, pitch: Float, speed: Float): Boolean {
+        val previewFile = File(context.cacheDir, "neural_preview.mp3")
+        if (previewFile.exists()) previewFile.delete()
+        val ok = synthesizeNeuralFemaleToOpus(phrase, pitch, speed, previewFile)
+        if (ok && previewFile.exists()) {
+            playChunkSequence(listOf(previewFile)) {}
+            return true
+        }
+        return false
+    }
+
     suspend fun generateFullPackWithEngine(
         enginePackage: String,
         pitch: Float,
@@ -137,12 +244,35 @@ class OpusVoicePackManager(private val context: Context) {
             engine.setPitch(pitch)
             engine.setSpeechRate(speed)
 
-            val created = generateFullPack(engine, products, onProgress)
+            val tasks = mutableListOf<Pair<String, String>>()
+            basePhrases.forEach { (key, text) -> tasks.add(key to text) }
+            products.filter { it.usageCount >= 0 }.forEach { prod ->
+                val cleanName = cleanProductNameForSpeech(prod.name)
+                if (cleanName.isNotBlank()) {
+                    tasks.add("prod_${prod.id}" to cleanName)
+                }
+            }
+
+            val total = tasks.size
+            var created = 0
+            var neuralUsed = 0
+            tasks.forEachIndexed { index, (key, text) ->
+                withContext(Dispatchers.Main) { onProgress(index + 1, total, text.replace("+", "")) }
+                val outOpus = File(packDir, "$key.opus")
+                val okNeural = synthesizeNeuralFemaleToOpus(text, pitch, speed, outOpus)
+                if (okNeural) {
+                    created++
+                    neuralUsed++
+                } else if (synthesizeSingleChunkToOpus(engine, text.replace("+", ""), outOpus)) {
+                    created++
+                }
+            }
             val (cnt, bytes) = getPackStats()
+            val modeTag = if (neuralUsed > 0) "ИИ-голос SvetlanaNeural" else "локальный TTS"
             return@withContext created to if (cnt > 0) {
-                "✓ Готово: $cnt чанков (${bytes / 1024} КБ)"
+                "✓ Готово ($modeTag): $cnt чанков (${bytes / 1024} КБ)"
             } else {
-                "Движок не поддержал запись файлов (0 чанков)"
+                "Не удалось записать чанки (0 файлов)"
             }
         } finally {
             try { engine.shutdown() } catch (_: Exception) {}
@@ -191,7 +321,12 @@ class OpusVoicePackManager(private val context: Context) {
         }
         val cleanName = cleanProductNameForSpeech(product.name)
         if (cleanName.isNotBlank()) {
-            synthesizeSingleChunkToOpus(tts, cleanName, outOpus)
+            val prefs = context.getSharedPreferences("food_tracker_prefs", Context.MODE_PRIVATE)
+            val p = prefs.getFloat("tts_pitch", 1.0f)
+            val s = prefs.getFloat("tts_speed", 1.0f)
+            if (!synthesizeNeuralFemaleToOpus(cleanName, p, s, outOpus)) {
+                synthesizeSingleChunkToOpus(tts, cleanName, outOpus)
+            }
         }
     }
 

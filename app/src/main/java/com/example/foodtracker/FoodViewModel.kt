@@ -1140,8 +1140,12 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        // Нормализуем русско-латинские обозначения витаминов ("витамин д" -> "d3", "витамин б6" -> "b6", "омега 3" -> "omega3")
-        val expandedQuery = cleanQuery
+        // Синонимы продуктов ("помидор" <-> "томат" и др.) + русско-латинские обозначения витаминов
+        val synonymizedQuery = cleanQuery
+            .replace(Regex("\\bпомидор\\w*\\b"), "томат")
+            .replace(Regex("\\bчерри\\b"), "томат")
+
+        val expandedQuery = synonymizedQuery
             .replace(Regex("\\bвитамин\\s+д\\s*3?\\b"), "d3")
             .replace(Regex("\\bвитамин\\s+d\\s*3?\\b"), "d3")
             .replace(Regex("\\bвитамин\\s+[бb]\\s*12\\b"), "b12")
@@ -1181,6 +1185,7 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
 
         val candidates = allProds.filter { p ->
             val pNorm = p.name.lowercase().replace('ё', 'е')
+                .replace(Regex("\\bпомидор\\w*\\b"), "томат")
             if (pNorm.contains(cleanQuery) || pNorm.contains(expandedQuery)) return@filter true
 
             // Если запрошен витамин/минерал (например "Добавить витамин Д"), ищем среди БАДов с этим активным веществом

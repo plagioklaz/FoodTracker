@@ -3668,7 +3668,16 @@ fun SettingsDialog(
                                                 return@OutlinedButton
                                             }
                                         }
-                                        vm.speakTestPhrase("Продукт салат Фриллис добавлен, сто грамм!")
+                                        settingsScope.launch {
+                                            val playedNeural = opusMgr.previewNeuralVoice(
+                                                "Продукт салат Фриллис добавлен, сто грамм!",
+                                                ttsPitch,
+                                                ttsSpeed
+                                            )
+                                            if (!playedNeural) {
+                                                vm.speakTestPhrase("Продукт салат Фриллис добавлен, сто грамм!")
+                                            }
+                                        }
                                     },
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                     modifier = Modifier.fillMaxWidth().height(32.dp)
