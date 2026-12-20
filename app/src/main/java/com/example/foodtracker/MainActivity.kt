@@ -387,43 +387,45 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
     var isTtsSpeaking by remember { mutableStateOf(false) }
     var pendingAppExit by remember { mutableStateOf(false) }
 
-    fun selectBestFemaleRussianVoice(engine: TextToSpeech?) {
+    fun applyVoiceAndUserParams(engine: TextToSpeech?, enginePkg: String) {
         if (engine == null) return
         val ruLocale = Locale("ru", "RU")
         engine.language = ruLocale
-        val allRuVoices = engine.voices?.filter { v ->
-            v.locale.language.equals("ru", ignoreCase = true) &&
-                !v.name.contains("espeak", ignoreCase = true)
-        }.orEmpty()
+        // Для сторонних движков (RHVoice, Samsung и др.) не перезаписываем engine.voice, чтобы работал их собственный голос
+        if (enginePkg.isBlank() || enginePkg.contains("google", ignoreCase = true)) {
+            val allRuVoices = engine.voices?.filter { v ->
+                v.locale.language.equals("ru", ignoreCase = true) &&
+                    !v.name.contains("espeak", ignoreCase = true)
+            }.orEmpty()
 
-        // Исключаем мужские голоса Google TTS (ru-ru-x-ruf и male) и отдаём приоритет женским (dfc, ruc, rud, female)
-        val femaleCandidates = allRuVoices.filter { v ->
-            val n = v.name.lowercase()
-            val feats = v.features?.joinToString(" ")?.lowercase().orEmpty()
-            val isExplicitMale = n.contains("-ruf-") || n.contains("ruf") ||
-                (n.contains("male") && !n.contains("female")) ||
-                (feats.contains("male") && !feats.contains("female"))
-            !isExplicitMale
-        }
+            val femaleCandidates = allRuVoices.filter { v ->
+                val n = v.name.lowercase()
+                val feats = v.features?.joinToString(" ")?.lowercase().orEmpty()
+                val isExplicitMale = n.contains("-ruf-") || n.contains("ruf") ||
+                    (n.contains("male") && !n.contains("female")) ||
+                    (feats.contains("male") && !feats.contains("female"))
+                !isExplicitMale
+            }
 
-        val bestVoice = (femaleCandidates.ifEmpty { allRuVoices }).maxByOrNull { v ->
-            val n = v.name.lowercase()
-            val feats = v.features?.joinToString(" ")?.lowercase().orEmpty()
-            var score = 0
-            if (n.contains("dfc") || n.contains("ruc") || n.contains("rud") ||
-                n.contains("female") || feats.contains("female") ||
-                n.contains("irina") || n.contains("elena") || n.contains("milena") ||
-                n.contains("svetlana") || n.contains("alyona") || n.contains("katya")
-            ) score += 150
-            if (n.contains("network")) score += 40
-            if (v.quality >= android.speech.tts.Voice.QUALITY_HIGH) score += 30
-            score
+            val bestVoice = (femaleCandidates.ifEmpty { allRuVoices }).maxByOrNull { v ->
+                val n = v.name.lowercase()
+                val feats = v.features?.joinToString(" ")?.lowercase().orEmpty()
+                var score = 0
+                if (n.contains("dfc") || n.contains("ruc") || n.contains("rud") ||
+                    n.contains("female") || feats.contains("female") ||
+                    n.contains("irina") || n.contains("elena") || n.contains("milena") ||
+                    n.contains("svetlana") || n.contains("alyona") || n.contains("katya")
+                ) score += 150
+                if (n.contains("network")) score += 40
+                if (v.quality >= android.speech.tts.Voice.QUALITY_HIGH) score += 30
+                score
+            }
+            if (bestVoice != null) {
+                try { engine.voice = bestVoice } catch (_: Exception) {}
+            }
         }
-        if (bestVoice != null) {
-            engine.voice = bestVoice
-        }
-        engine.setPitch(1.85f)
-        engine.setSpeechRate(0.90f)
+        engine.setPitch(vm.ttsPitch.value)
+        engine.setSpeechRate(vm.ttsSpeed.value)
     }
 
     val appCoroutineScope = rememberCoroutineScope()
@@ -433,7 +435,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
         var engine: TextToSpeech? = null
         val listener = TextToSpeech.OnInitListener { status ->
             if (status == TextToSpeech.SUCCESS) {
-                selectBestFemaleRussianVoice(engine)
+                applyVoiceAndUserParams(engine, ttsEnginePackage)
                 engine?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {
                         isTtsSpeaking = true
@@ -468,7 +470,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
         }
     }
 
-    LaunchedEffect(voiceSpeakEvent, ttsEngine, isTtsReady) {
+    LaunchedEffect(voiceSpeakEvent) {
         val event = voiceSpeakEvent ?: return@LaunchedEffect
         val textToSpeak = event.fallbackText
         val utteranceId = "ft_voice_${event.id}"
@@ -496,7 +498,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
         }
         vm.appendVoiceSourceTag("TTS")
 
-        selectBestFemaleRussianVoice(ttsEngine)
+        applyVoiceAndUserParams(ttsEngine, ttsEnginePackage)
         val currentPitch = vm.ttsPitch.value
         val currentSpeed = vm.ttsSpeed.value
         ttsEngine?.setPitch(currentPitch)
@@ -1467,7 +1469,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                     appCoroutineScope.launch {
                         kotlinx.coroutines.delay(400)
                         val savedProd = products.firstOrNull { it.name == savedProd.name } ?: savedProd
-                        selectBestFemaleRussianVoice(engineRef)
+                        applyVoiceAndUserParams(engineRef, ttsEnginePackage)
                         opusPackManager.ensureProductChunk(engineRef, savedProd)
                     }
                 }
@@ -3724,7 +3726,7 @@ fun SettingsDialog(
                                     )
                                     Slider(
                                         value = ttsPitch,
-                                        onValueChange = { vm.setTtsPitch(it) },
+                                        onValueChange = { vm.setTtsPitch(it); ttsEngine?.setPitch(it) },
                                         valueRange = 0.50f..2.20f,
                                         modifier = Modifier.weight(1f).height(28.dp)
                                     )
@@ -3740,7 +3742,7 @@ fun SettingsDialog(
                                     )
                                     Slider(
                                         value = ttsSpeed,
-                                        onValueChange = { vm.setTtsSpeed(it) },
+                                        onValueChange = { vm.setTtsSpeed(it); ttsEngine?.setSpeechRate(it) },
                                         valueRange = 0.60f..1.60f,
                                         modifier = Modifier.weight(1f).height(28.dp)
                                     )
