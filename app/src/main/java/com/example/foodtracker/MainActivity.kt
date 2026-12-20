@@ -1427,14 +1427,20 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                 if (engineRef != null && opusPackManager.hasPackInstalled()) {
                     appCoroutineScope.launch {
                         kotlinx.coroutines.delay(400)
-                        val savedProd = products.firstOrNull { it.name == savedProd.name } ?: savedProd
-                        engineRef.language = Locale("ru", "RU"); engineRef.setPitch(vm.ttsPitch.value); engineRef.setSpeechRate(vm.ttsSpeed.value)
-                        opusPackManager.ensureProductChunk(engineRef, savedProd)
+                        val savedProd = if (savedProd.id > 0) {
+                            products.firstOrNull { it.id == savedProd.id } ?: savedProd
+                        } else {
+                            products.filter { it.name == savedProd.name }.maxByOrNull { it.id } ?: savedProd
+                        }
+                        engineRef.language = Locale("ru", "RU")
+                        engineRef.setPitch(vm.ttsPitch.value)
+                        engineRef.setSpeechRate(vm.ttsSpeed.value)
+                        opusPackManager.ensureProductChunk(engineRef, savedProd, forceOverwrite = true)
                     }
                 }
                 isCreatingNewProduct = false; editingProduct = null; prefilledData = null; startCameraImmediately = false
             },
-            onDelete = editingProduct?.let { prod -> { vm.deleteProduct(prod); editingProduct = null } }
+            onDelete = editingProduct?.let { prod -> { opusPackManager.deleteProductChunk(prod.id); vm.deleteProduct(prod); editingProduct = null } }
         )
     }
 
