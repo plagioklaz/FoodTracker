@@ -1100,7 +1100,20 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
             "пятьсот" to "500", "шестьсот" to "600", "семьсот" to "700", "восемьсот" to "800", "девятьсот" to "900",
             "тысячу" to "1000", "тысяча" to "1000"
         )
+        // Сначала склеиваем названия с цифрами ("омега 3" -> "omega3", "д 3" -> "d3", "б 12" -> "b12"),
+        // чтобы цифра из названия не воспринималась как количество капсул/капель
         var tokenized = afterTrigger
+            .replace(Regex("\\bомег[ауеы]?\\s*[-–]?\\s*(?:3|три)\\b"), "omega3")
+            .replace(Regex("\\bомег[ауеы]?\\s*[-–]?\\s*(?:6|шесть)\\b"), "omega6")
+            .replace(Regex("\\bомег[ауеы]?\\s*[-–]?\\s*(?:9|девять)\\b"), "omega9")
+            .replace(Regex("\\b(?:витамин\\s+)?[дd]\\s*[-–]?\\s*(?:3|три)\\b"), "d3")
+            .replace(Regex("\\b(?:витамин\\s+)?[бb]\\s*[-–]?\\s*(?:12|двенадцать)\\b"), "b12")
+            .replace(Regex("\\b(?:витамин\\s+)?[бb]\\s*[-–]?\\s*(?:9|девять)\\b"), "b9")
+            .replace(Regex("\\b(?:витамин\\s+)?[бb]\\s*[-–]?\\s*(?:6|шесть)\\b"), "b6")
+            .replace(Regex("\\b(?:витамин\\s+)?[бb]\\s*[-–]?\\s*(?:3|три)\\b"), "b3")
+            .replace(Regex("\\b(?:витамин\\s+)?[бb]\\s*[-–]?\\s*(?:2|два)\\b"), "b2")
+            .replace(Regex("\\b(?:витамин\\s+)?[бb]\\s*[-–]?\\s*(?:1|один)\\b"), "b1")
+
         for ((w, numStr) in wordToNum.entries.sortedByDescending { it.key.length }) {
             tokenized = tokenized.replace(Regex("\\b$w\\b"), numStr)
         }
@@ -1232,7 +1245,11 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
 
         if (selectedProduct.isPieces) {
             val pDose = selectedProduct.portionWeightGrams?.takeIf { it > 0f } ?: 1f
-            val piecesCount = if (!hasExplicitQty) pDose else amountVal
+            val piecesCount = when {
+                !hasExplicitQty -> pDose
+                isPortionUnit && tokenized.contains("порци") -> amountVal * pDose
+                else -> amountVal
+            }
             finalGrams = piecesCount
             chunkAmount = piecesCount
             val isDrops = try {
