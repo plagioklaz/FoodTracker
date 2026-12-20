@@ -477,11 +477,13 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
             specialKey = event.specialKey
         )
         if (chunkSequence != null) {
+            vm.appendVoiceSourceTag("Opus")
             opusPackManager.playChunkSequence(chunkSequence) {
                 isTtsSpeaking = false
             }
             return@LaunchedEffect
         }
+        vm.appendVoiceSourceTag("TTS")
 
         selectBestFemaleRussianVoice(ttsEngine)
         ttsEngine?.setPitch(ttsPitch)
@@ -3762,10 +3764,18 @@ fun SettingsDialog(
                                 }
                                 val allDbProducts by vm.products.collectAsState()
 
-                                FilledTonalButton(
-                                    onClick = {
-                                        val engineRef = ttsEngine
-                                        if (engineRef != null && !isGeneratingOpus) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    FilledTonalButton(
+                                        onClick = {
+                                            if (isGeneratingOpus) return@FilledTonalButton
+                                            val engineRef = ttsEngine
+                                            if (engineRef == null) {
+                                                Toast.makeText(context, "Синтезатор речи ещё запускается, подождите 1 секунду", Toast.LENGTH_SHORT).show()
+                                                return@FilledTonalButton
+                                            }
                                             isGeneratingOpus = true
                                             opusStatusText = "Подготовка чанков..."
                                             settingsScope.launch {
@@ -3774,31 +3784,51 @@ fun SettingsDialog(
                                                 val created = opusMgr.generateFullPack(
                                                     tts = engineRef,
                                                     products = allDbProducts,
-                                                    onProgress = { cur, tot, _ ->
-                                                        opusStatusText = "Генерация Opus: $cur из $tot..."
+                                                    onProgress = { cur, tot, word ->
+                                                        opusStatusText = "Opus: $cur / $tot ($word)"
                                                     }
                                                 )
                                                 val (cnt, bytes) = opusMgr.getPackStats()
                                                 isGeneratingOpus = false
-                                                opusStatusText = "Готово: $cnt чанков (${bytes / 1024} КБ)"
-                                                Toast.makeText(context, "Голосовой пакет Opus готов ($created файлов)!", Toast.LENGTH_SHORT).show()
+                                                opusStatusText = if (cnt > 0) {
+                                                    "✓ Активен Opus-пакет: $cnt чанков (${bytes / 1024} КБ)"
+                                                } else {
+                                                    "Не удалось записать чанки (проверьте движок TTS)"
+                                                }
+                                                Toast.makeText(context, "Создано Opus-файлов: $created", Toast.LENGTH_LONG).show()
                                             }
+                                        },
+                                        enabled = !isGeneratingOpus,
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                        modifier = Modifier.weight(1f).height(32.dp)
+                                    ) {
+                                        Text(
+                                            text = if (isGeneratingOpus) "Идёт запись..." else "Сгенерировать Opus-пакет",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1
+                                        )
+                                    }
+
+                                    if (!isGeneratingOpus && opusMgr.hasPackInstalled()) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                opusMgr.packDir.listFiles()?.forEach { it.delete() }
+                                                opusStatusText = "Opus-пакет удалён (используется живой TTS)"
+                                                Toast.makeText(context, "Opus-пакет очищен", Toast.LENGTH_SHORT).show()
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                            modifier = Modifier.height(32.dp)
+                                        ) {
+                                            Text("Сброс", fontSize = 11.sp)
                                         }
-                                    },
-                                    enabled = !isGeneratingOpus,
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                    modifier = Modifier.fillMaxWidth().height(32.dp)
-                                ) {
-                                    Text(
-                                        text = if (isGeneratingOpus) opusStatusText else "Сгенерировать голосовой пакет (Opus)",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
+                                    }
                                 }
                                 Text(
                                     text = opusStatusText,
                                     fontSize = 10.sp,
-                                    color = Color.DarkGray
+                                    fontWeight = if (opusMgr.hasPackInstalled()) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (opusMgr.hasPackInstalled()) Color(0xFF1B5E20) else Color.DarkGray
                                 )
                             }
                         }

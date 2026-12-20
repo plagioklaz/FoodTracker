@@ -126,7 +126,7 @@ class OpusVoicePackManager(private val context: Context) {
         val total = tasks.size
         var generated = 0
         tasks.forEachIndexed { index, (key, text) ->
-            onProgress(index + 1, total, text)
+            kotlinx.coroutines.withContext(Dispatchers.Main) { onProgress(index + 1, total, text) }
             val outOpus = File(packDir, "$key.opus")
             if (synthesizeSingleChunkToOpus(tts, text, outOpus)) {
                 generated++

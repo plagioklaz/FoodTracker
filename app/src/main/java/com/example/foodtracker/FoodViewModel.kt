@@ -958,6 +958,13 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         _isVoiceListening.value = enabled
     }
 
+    fun appendVoiceSourceTag(tag: String) {
+        val cur = _lastVoiceFeedback.value ?: return
+        if (!cur.endsWith("]")) {
+            _lastVoiceFeedback.value = "$cur [$tag]"
+        }
+    }
+
     fun speakTestPhrase(phrase: String) {
         _voiceSpeakEvent.value = VoiceSpeechRequest(fallbackText = phrase)
     }
