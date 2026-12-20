@@ -175,10 +175,20 @@ class OpusVoicePackManager(private val context: Context) {
         generated
     }
 
-    suspend fun ensureProductChunk(tts: TextToSpeech, product: Product) = withContext(Dispatchers.IO) {
+    fun deleteProductChunk(productId: Int) {
+        try {
+            val f = File(packDir, "prod_$productId.opus")
+            if (f.exists()) f.delete()
+        } catch (_: Exception) {}
+    }
+
+    suspend fun ensureProductChunk(tts: TextToSpeech, product: Product, forceOverwrite: Boolean = false) = withContext(Dispatchers.IO) {
         if (!hasPackInstalled() || product.usageCount < 0) return@withContext
         val outOpus = File(packDir, "prod_${product.id}.opus")
-        if (outOpus.exists() && outOpus.length() > 150L) return@withContext
+        if (!forceOverwrite && outOpus.exists() && outOpus.length() > 150L) return@withContext
+        if (forceOverwrite && outOpus.exists()) {
+            try { outOpus.delete() } catch (_: Exception) {}
+        }
         val cleanName = cleanProductNameForSpeech(product.name)
         if (cleanName.isNotBlank()) {
             synthesizeSingleChunkToOpus(tts, cleanName, outOpus)
