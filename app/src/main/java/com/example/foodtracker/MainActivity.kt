@@ -3653,9 +3653,22 @@ fun SettingsDialog(
                                     )
                                 }
 
+                                val opusMgr = remember { OpusVoicePackManager(context) }
+                                val allDbProducts by vm.products.collectAsState()
+
                                 OutlinedButton(
                                     onClick = {
-                                        vm.speakTestPhrase("Продукт салат Фриллис добавлен, сто грамм. Приятного аппетита!")
+                                        val firstProd = allDbProducts.firstOrNull { it.usageCount >= 0 }
+                                        if (opusMgr.hasPackInstalled() && firstProd != null) {
+                                            val testSeq = opusMgr.buildChunkSequenceForEvent(firstProd.id, 100f, "g")
+                                            if (testSeq != null) {
+                                                settingsScope.launch {
+                                                    opusMgr.playChunkSequence(testSeq) {}
+                                                }
+                                                return@OutlinedButton
+                                            }
+                                        }
+                                        vm.speakTestPhrase("Продукт салат Фриллис добавлен, сто грамм!")
                                     },
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                     modifier = Modifier.fillMaxWidth().height(32.dp)
@@ -3663,10 +3676,8 @@ fun SettingsDialog(
                                     Text("Проверить голос", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                 }
 
-                                val opusMgr = remember { OpusVoicePackManager(context) }
                                 val isGeneratingOpus by vm.isGeneratingOpus.collectAsState()
                                 val opusStatusMsg by vm.opusStatusMessage.collectAsState()
-                                val allDbProducts by vm.products.collectAsState()
                                 val (packCount, packBytes) = remember(isGeneratingOpus, opusStatusMsg) { opusMgr.getPackStats() }
 
                                 val displayOpusStatus = opusStatusMsg ?: if (packCount > 0) {

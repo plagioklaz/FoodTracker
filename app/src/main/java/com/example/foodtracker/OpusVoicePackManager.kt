@@ -287,7 +287,7 @@ class OpusVoicePackManager(private val context: Context) {
                 endByte -= 2
             }
             // Оставляем крошечный мягкий хвост 25 мс, чтобы слова не звучали обрубленно
-            val padBytes = ((sampleRate * channelCount * 2) * 0.025).toInt() and 0x7FFFFFFE
+            val padBytes = ((sampleRate * channelCount * 2) * 0.008).toInt() and 0x7FFFFFFE
             startByte = (startByte - padBytes).coerceAtLeast(0)
             endByte = (endByte + padBytes + 2).coerceAtMost(fullPcm.size)
             if (endByte - startByte < 64) {
@@ -437,33 +437,33 @@ class OpusVoicePackManager(private val context: Context) {
             onComplete()
             return
         }
-        for (file in files) {
-            val done = CompletableDeferred<Unit>()
-            val mp = MediaPlayer()
-            try {
-                mp.setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .build()
-                )
-                mp.setDataSource(file.absolutePath)
-                mp.setOnPreparedListener { it.start() }
-                mp.setOnCompletionListener {
-                    try { it.release() } catch (_: Exception) {}
-                    done.complete(Unit)
-                }
-                mp.setOnErrorListener { _, _, _ ->
-                    try { mp.release() } catch (_: Exception) {}
-                    done.complete(Unit)
-                    true
-                }
-                mp.prepareAsync()
-                withTimeoutOrNull(4000) { done.await() }
-            } catch (_: Exception) {
-                try { mp.release() } catch (_: Exception) {}
-            }
+        val mp = MediaPlayer().apply {
+            setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .build()
+            )
         }
-        onComplete()
+        try {
+            for (file in files) {
+                val done = CompletableDeferred<Unit>()
+                try {
+                    mp.reset()
+                    mp.setDataSource(file.absolutePath)
+                    mp.setOnCompletionListener { done.complete(Unit) }
+                    mp.setOnErrorListener { _, _, _ ->
+                        done.complete(Unit)
+                        true
+                    }
+                    mp.prepare()
+                    mp.start()
+                    withTimeoutOrNull(3500) { done.await() }
+                } catch (_: Exception) {}
+            }
+        } finally {
+            try { mp.release() } catch (_: Exception) {}
+            onComplete()
+        }
     }
 }
