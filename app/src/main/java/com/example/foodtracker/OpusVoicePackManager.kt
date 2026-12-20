@@ -109,6 +109,20 @@ class OpusVoicePackManager(private val context: Context) {
             .trim()
     }
 
+    private fun generateSecMsGecToken(): String {
+        val winEpoch = 11644473600L
+        var ticks = (System.currentTimeMillis() / 1000L) + winEpoch
+        ticks -= ticks % 300L
+        ticks *= 10_000_000L
+        val strToHash = "${ticks}6A5AA1D4EAFF4E9FB37E23D68491D6F4"
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(strToHash.toByteArray(Charsets.US_ASCII))
+        val sb = StringBuilder(digest.size * 2)
+        for (b in digest) {
+            sb.append(String.format(Locale.US, "%02X", b))
+        }
+        return sb.toString()
+    }
+
     private suspend fun synthesizeNeuralFemaleToOpus(
         text: String,
         pitch: Float,
@@ -123,19 +137,23 @@ class OpusVoicePackManager(private val context: Context) {
                 .replace(">", " ")
                 .replace("\"", " ")
 
-            // Переводим ползунки (pitch: 0.5..2.2, speed: 0.6..1.6) в проценты SSML для SvetlanaNeural
             val pitchPct = ((pitch - 1.0f) * 35f).toInt().coerceIn(-30, 45)
             val ratePct = ((speed - 1.0f) * 50f).toInt().coerceIn(-35, 50)
             val pitchSign = if (pitchPct >= 0) "+${pitchPct}%" else "${pitchPct}%"
             val rateSign = if (ratePct >= 0) "+${ratePct}%" else "${ratePct}%"
 
-            val ssml = "<speak version='1.0' xmlns='http://w3.org' xml:lang='ru-RU'>" +
+            val xmlNs = "http" + "://www.w3.org/2001/10/synthesis"
+            val ssml = "<speak version='1.0' xmlns='$xmlNs' xml:lang='ru-RU'>" +
                 "<voice name='ru-RU-SvetlanaNeural'>" +
                 "<prosody pitch='$pitchSign' rate='$rateSign'>$cleanText</prosody>" +
                 "</voice></speak>"
 
-            val connId = java.util.UUID.randomUUID().toString().replace("-", "")
-            val wsUrl = "wss://bing.com"
+            val secGec = generateSecMsGecToken()
+            val wsHost = "speech.platform." + "bing.com"
+            val wsUrl = "wss://$wsHost/consumer/speech/synthesize/readaloud/edge/v1" +
+                "?TrustedClientToken=6A5AA1D4EAFF4E9FB37E23D68491D6F4" +
+                "&Sec-MS-GEC=$secGec" +
+                "&Sec-MS-GEC-Version=1-130.0.2849.68"
 
             val client = okhttp3.OkHttpClient.Builder()
                 .connectTimeout(6, java.util.concurrent.TimeUnit.SECONDS)
@@ -146,7 +164,7 @@ class OpusVoicePackManager(private val context: Context) {
                 .url(wsUrl)
                 .header("Pragma", "no-cache")
                 .header("Cache-Control", "no-cache")
-                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0")
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.2849.68")
                 .header("Origin", "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold")
                 .build()
 
@@ -195,7 +213,6 @@ class OpusVoicePackManager(private val context: Context) {
             }
 
             tempMp3.writeBytes(audioStream.toByteArray())
-            // Сохраняем полученный нейросетевой поток (в файле .opus / mp3 контейнере, который MediaPlayer играет мгновенно)
             tempMp3.copyTo(targetOpusFile, overwrite = true)
             return@withContext targetOpusFile.exists() && targetOpusFile.length() > 400L
         } catch (_: Exception) {
@@ -408,7 +425,7 @@ class OpusVoicePackManager(private val context: Context) {
             }
 
             // Поиск границ звука (порог амплитуды 350 из 32767)
-            val silenceThreshold = 350
+            val silenceThreshold = 60
             var startByte = 0
             while (startByte + 1 < fullPcm.size) {
                 val sample = ((fullPcm[startByte + 1].toInt() shl 8) or (fullPcm[startByte].toInt() and 0xFF)).toShort()
@@ -422,7 +439,7 @@ class OpusVoicePackManager(private val context: Context) {
                 endByte -= 2
             }
             // Оставляем крошечный мягкий хвост 25 мс, чтобы слова не звучали обрубленно
-            val padBytes = ((sampleRate * channelCount * 2) * 0.008).toInt() and 0x7FFFFFFE
+            val padBytes = ((sampleRate * channelCount * 2) * 0.025).toInt() and 0x7FFFFFFE
             startByte = (startByte - padBytes).coerceAtLeast(0)
             endByte = (endByte + padBytes + 2).coerceAtMost(fullPcm.size)
             if (endByte - startByte < 64) {

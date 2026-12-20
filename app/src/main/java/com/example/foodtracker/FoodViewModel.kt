@@ -1203,10 +1203,11 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
 
             queryPhoneticWords.all { qPhon ->
                 prodPhoneticWords.any { pPhon ->
+                    val maxDist = if (qPhon.length >= 7 && pPhon.length >= 7) 2 else if (qPhon.length >= 5 && pPhon.length >= 5) 1 else 0
                     pPhon == qPhon ||
-                        (qPhon.length >= 2 && pPhon.startsWith(qPhon)) ||
-                        (pPhon.length >= 2 && qPhon.startsWith(pPhon)) ||
-                        (qPhon.length >= 4 && pPhon.length >= 4 && levenshteinDistance(qPhon, pPhon) <= 2)
+                        (qPhon.length >= 3 && pPhon.startsWith(qPhon)) ||
+                        (pPhon.length >= 3 && qPhon.startsWith(pPhon)) ||
+                        (maxDist > 0 && levenshteinDistance(qPhon, pPhon) <= maxDist)
                 }
             }
         }
