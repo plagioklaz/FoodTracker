@@ -917,10 +917,10 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
     private val _ttsEnginePackage = MutableStateFlow(prefs.getString("tts_engine_pkg", "") ?: "")
     val ttsEnginePackage: StateFlow<String> = _ttsEnginePackage.asStateFlow()
 
-    private val _ttsPitch = MutableStateFlow(prefs.getFloat("tts_pitch", 1.85f))
+    private val _ttsPitch = MutableStateFlow(prefs.getFloat("tts_pitch", 1.0f))
     val ttsPitch: StateFlow<Float> = _ttsPitch.asStateFlow()
 
-    private val _ttsSpeed = MutableStateFlow(prefs.getFloat("tts_speed", 1.05f))
+    private val _ttsSpeed = MutableStateFlow(prefs.getFloat("tts_speed", 1.0f))
     val ttsSpeed: StateFlow<Float> = _ttsSpeed.asStateFlow()
 
     private val _opusStatusMessage = MutableStateFlow<String?>(null)

@@ -122,11 +122,7 @@ class OpusVoicePackManager(private val context: Context) {
             val listener = TextToSpeech.OnInitListener { status ->
                 initDeferred.complete(status)
             }
-            localTts = if (enginePackage.isNotBlank()) {
-                TextToSpeech(context, listener, enginePackage)
-            } else {
-                TextToSpeech(context, listener)
-            }
+            localTts = TextToSpeech(context, listener)
         }
 
         val initStatus = withTimeoutOrNull(8000) { initDeferred.await() } ?: TextToSpeech.ERROR

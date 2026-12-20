@@ -387,55 +387,18 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
     var isTtsSpeaking by remember { mutableStateOf(false) }
     var pendingAppExit by remember { mutableStateOf(false) }
 
-    fun applyVoiceAndUserParams(engine: TextToSpeech?, enginePkg: String) {
-        if (engine == null) return
-        val ruLocale = Locale("ru", "RU")
-        engine.language = ruLocale
-        // Для сторонних движков (RHVoice, Samsung и др.) не перезаписываем engine.voice, чтобы работал их собственный голос
-        if (enginePkg.isBlank() || enginePkg.contains("google", ignoreCase = true)) {
-            val allRuVoices = engine.voices?.filter { v ->
-                v.locale.language.equals("ru", ignoreCase = true) &&
-                    !v.name.contains("espeak", ignoreCase = true)
-            }.orEmpty()
 
-            val femaleCandidates = allRuVoices.filter { v ->
-                val n = v.name.lowercase()
-                val feats = v.features?.joinToString(" ")?.lowercase().orEmpty()
-                val isExplicitMale = n.contains("-ruf-") || n.contains("ruf") ||
-                    (n.contains("male") && !n.contains("female")) ||
-                    (feats.contains("male") && !feats.contains("female"))
-                !isExplicitMale
-            }
-
-            val bestVoice = (femaleCandidates.ifEmpty { allRuVoices }).maxByOrNull { v ->
-                val n = v.name.lowercase()
-                val feats = v.features?.joinToString(" ")?.lowercase().orEmpty()
-                var score = 0
-                if (n.contains("dfc") || n.contains("ruc") || n.contains("rud") ||
-                    n.contains("female") || feats.contains("female") ||
-                    n.contains("irina") || n.contains("elena") || n.contains("milena") ||
-                    n.contains("svetlana") || n.contains("alyona") || n.contains("katya")
-                ) score += 150
-                if (n.contains("network")) score += 40
-                if (v.quality >= android.speech.tts.Voice.QUALITY_HIGH) score += 30
-                score
-            }
-            if (bestVoice != null) {
-                try { engine.voice = bestVoice } catch (_: Exception) {}
-            }
-        }
-        engine.setPitch(vm.ttsPitch.value)
-        engine.setSpeechRate(vm.ttsSpeed.value)
-    }
 
     val appCoroutineScope = rememberCoroutineScope()
     val opusPackManager = remember { OpusVoicePackManager(context) }
-    var isTtsReady by remember(ttsEnginePackage) { mutableStateOf(false) }
-    val ttsEngine = remember(ttsEnginePackage) {
+    var isTtsReady by remember { mutableStateOf(false) }
+    val ttsEngine = remember {
         var engine: TextToSpeech? = null
         val listener = TextToSpeech.OnInitListener { status ->
             if (status == TextToSpeech.SUCCESS) {
-                applyVoiceAndUserParams(engine, ttsEnginePackage)
+                engine?.language = Locale("ru", "RU")
+                engine?.setPitch(vm.ttsPitch.value)
+                engine?.setSpeechRate(vm.ttsSpeed.value)
                 engine?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {
                         isTtsSpeaking = true
@@ -453,11 +416,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                 isTtsReady = false
             }
         }
-        engine = if (ttsEnginePackage.isNotBlank()) {
-            TextToSpeech(context, listener, ttsEnginePackage)
-        } else {
-            TextToSpeech(context, listener)
-        }
+        engine = TextToSpeech(context, listener)
         engine
     }
 
@@ -498,7 +457,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
         }
         vm.appendVoiceSourceTag("TTS")
 
-        applyVoiceAndUserParams(ttsEngine, ttsEnginePackage)
+        ttsEngine?.language = Locale("ru", "RU"); ttsEngine?.setPitch(vm.ttsPitch.value); ttsEngine?.setSpeechRate(vm.ttsSpeed.value)
         val currentPitch = vm.ttsPitch.value
         val currentSpeed = vm.ttsSpeed.value
         ttsEngine?.setPitch(currentPitch)
@@ -1469,7 +1428,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                     appCoroutineScope.launch {
                         kotlinx.coroutines.delay(400)
                         val savedProd = products.firstOrNull { it.name == savedProd.name } ?: savedProd
-                        applyVoiceAndUserParams(engineRef, ttsEnginePackage)
+                        engineRef.language = Locale("ru", "RU"); engineRef.setPitch(vm.ttsPitch.value); engineRef.setSpeechRate(vm.ttsSpeed.value)
                         opusPackManager.ensureProductChunk(engineRef, savedProd)
                     }
                 }
@@ -3221,29 +3180,8 @@ fun SettingsDialog(
     val settingsScope = rememberCoroutineScope()
     val voiceInputAutoStart by vm.voiceInputAutoStart.collectAsState()
     val voiceFeedbackTtsEnabled by vm.voiceFeedbackTtsEnabled.collectAsState()
-    val ttsEnginePackage by vm.ttsEnginePackage.collectAsState()
     val ttsPitch by vm.ttsPitch.collectAsState()
     val ttsSpeed by vm.ttsSpeed.collectAsState()
-    var engineDropdownExpanded by remember { mutableStateOf(false) }
-
-    val availableTtsEngines = remember {
-        val list = mutableListOf("" to "Системный движок по умолчанию")
-        val seen = mutableSetOf("")
-        try {
-            val pm = context.packageManager
-            val ttsIntent = Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE)
-            val services = pm.queryIntentServices(ttsIntent, 0)
-            for (ri in services) {
-                val pkg = ri.serviceInfo?.packageName ?: continue
-                if (pkg !in seen) {
-                    seen.add(pkg)
-                    val appLabel = ri.loadLabel(pm)?.toString()?.takeIf { it.isNotBlank() } ?: pkg
-                    list.add(pkg to appLabel)
-                }
-            }
-        } catch (_: Exception) {}
-        list
-    }
     val editableNorms = remember { mutableStateListOf<NutrientNorm>().apply { addAll(savedNorms) } }
 
     var isMale by remember { mutableStateOf(savedProfile.isMale) }
@@ -3675,46 +3613,7 @@ fun SettingsDialog(
                                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                // Выбор установленного в телефоне TTS-движка
-                                Box(modifier = Modifier.fillMaxWidth()) {
-                                    val activeEngineLabel = availableTtsEngines.firstOrNull { it.first == ttsEnginePackage }?.second
-                                        ?: ttsEnginePackage.ifBlank { "Системный движок по умолчанию" }
-                                    OutlinedButton(
-                                        onClick = { engineDropdownExpanded = true },
-                                        shape = RoundedCornerShape(8.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                        modifier = Modifier.fillMaxWidth().height(34.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = "Движок: $activeEngineLabel",
-                                                fontSize = 11.sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        }
-                                    }
-                                    DropdownMenu(
-                                        expanded = engineDropdownExpanded,
-                                        onDismissRequest = { engineDropdownExpanded = false }
-                                    ) {
-                                        availableTtsEngines.forEach { (pkg, label) ->
-                                            DropdownMenuItem(
-                                                text = { Text(label, fontSize = 12.sp) },
-                                                onClick = {
-                                                    vm.setTtsEnginePackage(pkg)
-                                                    engineDropdownExpanded = false
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
+                                
 
                                 // Ползунок тона голоса (Pitch)
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -3748,30 +3647,14 @@ fun SettingsDialog(
                                     )
                                 }
 
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                OutlinedButton(
+                                    onClick = {
+                                        vm.speakTestPhrase("Продукт салат Фриллис добавлен, сто грамм. Приятного аппетита!")
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                    modifier = Modifier.fillMaxWidth().height(32.dp)
                                 ) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            vm.speakTestPhrase("Продукт салат Фриллис добавлен, сто грамм. Приятного аппетита!")
-                                        },
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                        modifier = Modifier.weight(1f).height(30.dp)
-                                    ) {
-                                        Text("Проверить голос", fontSize = 11.sp)
-                                    }
-                                    OutlinedButton(
-                                        onClick = {
-                                            try {
-                                                context.startActivity(Intent("com.android.settings.TTS_SETTINGS"))
-                                            } catch (_: Exception) {}
-                                        },
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                        modifier = Modifier.weight(1f).height(30.dp)
-                                    ) {
-                                        Text("Движки Android", fontSize = 11.sp)
-                                    }
+                                    Text("Проверить голос", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                 }
 
                                 val opusMgr = remember { OpusVoicePackManager(context) }
@@ -3796,7 +3679,7 @@ fun SettingsDialog(
                                             vm.setOpusGenerationState(true, "Инициализация движка TTS...")
                                             settingsScope.launch {
                                                 val (created, summary) = opusMgr.generateFullPackWithEngine(
-                                                    enginePackage = ttsEnginePackage,
+                                                    enginePackage = "",
                                                     pitch = ttsPitch,
                                                     speed = ttsSpeed,
                                                     products = allDbProducts,
