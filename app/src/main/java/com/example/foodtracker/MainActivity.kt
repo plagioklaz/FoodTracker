@@ -3211,13 +3211,19 @@ fun SettingsDialog(
     val ttsSpeed by vm.ttsSpeed.collectAsState()
     var engineDropdownExpanded by remember { mutableStateOf(false) }
 
-    val availableTtsEngines = remember(ttsEngine) {
+    val availableTtsEngines = remember {
         val list = mutableListOf("" to "Системный движок по умолчанию")
+        val seen = mutableSetOf("")
         try {
-            ttsEngine?.engines?.forEach { info ->
-                if (info.name.isNotBlank()) {
-                    val label = info.label.ifBlank { info.name }
-                    list.add(info.name to label)
+            val pm = context.packageManager
+            val ttsIntent = Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE)
+            val services = pm.queryIntentServices(ttsIntent, 0)
+            for (ri in services) {
+                val pkg = ri.serviceInfo?.packageName ?: continue
+                if (pkg !in seen) {
+                    seen.add(pkg)
+                    val appLabel = ri.loadLabel(pm)?.toString()?.takeIf { it.isNotBlank() } ?: pkg
+                    list.add(pkg to appLabel)
                 }
             }
         } catch (_: Exception) {}
@@ -3754,15 +3760,16 @@ fun SettingsDialog(
                                 }
 
                                 val opusMgr = remember { OpusVoicePackManager(context) }
-                                var isGeneratingOpus by remember { mutableStateOf(false) }
-                                var opusStatusText by remember {
-                                    val (cnt, bytes) = opusMgr.getPackStats()
-                                    mutableStateOf(
-                                        if (cnt > 0) "Opus-пакет готов ($cnt чанков, ${bytes / 1024} КБ)"
-                                        else "Сначала подстройте голос, затем сгенерируйте Opus-пакет"
-                                    )
-                                }
+                                val isGeneratingOpus by vm.isGeneratingOpus.collectAsState()
+                                val opusStatusMsg by vm.opusStatusMessage.collectAsState()
                                 val allDbProducts by vm.products.collectAsState()
+                                val (packCount, packBytes) = remember(isGeneratingOpus, opusStatusMsg) { opusMgr.getPackStats() }
+
+                                val displayOpusStatus = opusStatusMsg ?: if (packCount > 0) {
+                                    "✓ Активен Opus-пакет: $packCount чанков (${packBytes / 1024} КБ)"
+                                } else {
+                                    "Сначала подстройте голос, затем нажмите «Сгенерировать Opus-пакет»"
+                                }
 
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -3771,31 +3778,19 @@ fun SettingsDialog(
                                     FilledTonalButton(
                                         onClick = {
                                             if (isGeneratingOpus) return@FilledTonalButton
-                                            val engineRef = ttsEngine
-                                            if (engineRef == null) {
-                                                Toast.makeText(context, "Синтезатор речи ещё запускается, подождите 1 секунду", Toast.LENGTH_SHORT).show()
-                                                return@FilledTonalButton
-                                            }
-                                            isGeneratingOpus = true
-                                            opusStatusText = "Подготовка чанков..."
+                                            vm.setOpusGenerationState(true, "Инициализация движка TTS...")
                                             settingsScope.launch {
-                                                engineRef.setPitch(ttsPitch)
-                                                engineRef.setSpeechRate(ttsSpeed)
-                                                val created = opusMgr.generateFullPack(
-                                                    tts = engineRef,
+                                                val (created, summary) = opusMgr.generateFullPackWithEngine(
+                                                    enginePackage = ttsEnginePackage,
+                                                    pitch = ttsPitch,
+                                                    speed = ttsSpeed,
                                                     products = allDbProducts,
                                                     onProgress = { cur, tot, word ->
-                                                        opusStatusText = "Opus: $cur / $tot ($word)"
+                                                        vm.setOpusGenerationState(true, "Генерация Opus: $cur / $tot ($word)")
                                                     }
                                                 )
-                                                val (cnt, bytes) = opusMgr.getPackStats()
-                                                isGeneratingOpus = false
-                                                opusStatusText = if (cnt > 0) {
-                                                    "✓ Активен Opus-пакет: $cnt чанков (${bytes / 1024} КБ)"
-                                                } else {
-                                                    "Не удалось записать чанки (проверьте движок TTS)"
-                                                }
-                                                Toast.makeText(context, "Создано Opus-файлов: $created", Toast.LENGTH_LONG).show()
+                                                vm.setOpusGenerationState(false, summary)
+                                                Toast.makeText(context, summary, Toast.LENGTH_LONG).show()
                                             }
                                         },
                                         enabled = !isGeneratingOpus,
@@ -3810,11 +3805,11 @@ fun SettingsDialog(
                                         )
                                     }
 
-                                    if (!isGeneratingOpus && opusMgr.hasPackInstalled()) {
+                                    if (!isGeneratingOpus && packCount > 0) {
                                         OutlinedButton(
                                             onClick = {
                                                 opusMgr.packDir.listFiles()?.forEach { it.delete() }
-                                                opusStatusText = "Opus-пакет удалён (используется живой TTS)"
+                                                vm.setOpusGenerationState(false, "Opus-пакет удалён (используется живой TTS)")
                                                 Toast.makeText(context, "Opus-пакет очищен", Toast.LENGTH_SHORT).show()
                                             },
                                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
@@ -3825,10 +3820,10 @@ fun SettingsDialog(
                                     }
                                 }
                                 Text(
-                                    text = opusStatusText,
+                                    text = displayOpusStatus,
                                     fontSize = 10.sp,
-                                    fontWeight = if (opusMgr.hasPackInstalled()) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (opusMgr.hasPackInstalled()) Color(0xFF1B5E20) else Color.DarkGray
+                                    fontWeight = if (packCount > 0 || isGeneratingOpus) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (packCount > 0) Color(0xFF1B5E20) else Color.DarkGray
                                 )
                             }
                         }

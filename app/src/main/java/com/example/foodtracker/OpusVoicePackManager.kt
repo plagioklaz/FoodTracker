@@ -109,6 +109,50 @@ class OpusVoicePackManager(private val context: Context) {
             .trim()
     }
 
+    suspend fun generateFullPackWithEngine(
+        enginePackage: String,
+        pitch: Float,
+        speed: Float,
+        products: List<Product>,
+        onProgress: (Int, Int, String) -> Unit
+    ): Pair<Int, String> = withContext(Dispatchers.IO) {
+        val initDeferred = CompletableDeferred<Int>()
+        var localTts: TextToSpeech? = null
+        withContext(Dispatchers.Main) {
+            val listener = TextToSpeech.OnInitListener { status ->
+                initDeferred.complete(status)
+            }
+            localTts = if (enginePackage.isNotBlank()) {
+                TextToSpeech(context, listener, enginePackage)
+            } else {
+                TextToSpeech(context, listener)
+            }
+        }
+
+        val initStatus = withTimeoutOrNull(8000) { initDeferred.await() } ?: TextToSpeech.ERROR
+        val engine = localTts
+        if (initStatus != TextToSpeech.SUCCESS || engine == null) {
+            try { engine?.shutdown() } catch (_: Exception) {}
+            return@withContext 0 to "Ошибка запуска выбранного движка TTS (код $initStatus)"
+        }
+
+        try {
+            engine.language = Locale("ru", "RU")
+            engine.setPitch(pitch)
+            engine.setSpeechRate(speed)
+
+            val created = generateFullPack(engine, products, onProgress)
+            val (cnt, bytes) = getPackStats()
+            return@withContext created to if (cnt > 0) {
+                "✓ Готово: $cnt чанков (${bytes / 1024} КБ)"
+            } else {
+                "Движок не поддержал запись файлов (0 чанков)"
+            }
+        } finally {
+            try { engine.shutdown() } catch (_: Exception) {}
+        }
+    }
+
     suspend fun generateFullPack(
         tts: TextToSpeech,
         products: List<Product>,

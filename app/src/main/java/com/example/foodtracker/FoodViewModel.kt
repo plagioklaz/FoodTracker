@@ -923,6 +923,17 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
     private val _ttsSpeed = MutableStateFlow(prefs.getFloat("tts_speed", 1.05f))
     val ttsSpeed: StateFlow<Float> = _ttsSpeed.asStateFlow()
 
+    private val _opusStatusMessage = MutableStateFlow<String?>(null)
+    val opusStatusMessage: StateFlow<String?> = _opusStatusMessage.asStateFlow()
+
+    private val _isGeneratingOpus = MutableStateFlow(false)
+    val isGeneratingOpus: StateFlow<Boolean> = _isGeneratingOpus.asStateFlow()
+
+    fun setOpusGenerationState(generating: Boolean, status: String?) {
+        _isGeneratingOpus.value = generating
+        _opusStatusMessage.value = status
+    }
+
     fun setTtsEnginePackage(pkg: String) {
         prefs.edit().putString("tts_engine_pkg", pkg).apply()
         _ttsEnginePackage.value = pkg
