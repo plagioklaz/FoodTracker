@@ -428,6 +428,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
 
     val appCoroutineScope = rememberCoroutineScope()
     val opusPackManager = remember { OpusVoicePackManager(context) }
+    var isTtsReady by remember(ttsEnginePackage) { mutableStateOf(false) }
     val ttsEngine = remember(ttsEnginePackage) {
         var engine: TextToSpeech? = null
         val listener = TextToSpeech.OnInitListener { status ->
@@ -445,6 +446,9 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                         isTtsSpeaking = false
                     }
                 })
+                isTtsReady = true
+            } else {
+                isTtsReady = false
             }
         }
         engine = if (ttsEnginePackage.isNotBlank()) {
@@ -455,7 +459,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
         engine
     }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(ttsEngine) {
         onDispose {
             try {
                 ttsEngine?.stop()
@@ -464,10 +468,17 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
         }
     }
 
-    LaunchedEffect(voiceSpeakEvent) {
+    LaunchedEffect(voiceSpeakEvent, ttsEngine, isTtsReady) {
         val event = voiceSpeakEvent ?: return@LaunchedEffect
         val textToSpeak = event.fallbackText
         val utteranceId = "ft_voice_${event.id}"
+
+        // Ждём до 1.5 сек, если выбранный пользователем TTS-движок ещё инициализируется
+        var waitInit = 0
+        while (!isTtsReady && waitInit < 1500) {
+            kotlinx.coroutines.delay(100)
+            waitInit += 100
+        }
 
         isTtsSpeaking = true
         val chunkSequence = opusPackManager.buildChunkSequenceForEvent(
@@ -486,8 +497,10 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
         vm.appendVoiceSourceTag("TTS")
 
         selectBestFemaleRussianVoice(ttsEngine)
-        ttsEngine?.setPitch(ttsPitch)
-        ttsEngine?.setSpeechRate(ttsSpeed)
+        val currentPitch = vm.ttsPitch.value
+        val currentSpeed = vm.ttsSpeed.value
+        ttsEngine?.setPitch(currentPitch)
+        ttsEngine?.setSpeechRate(currentSpeed)
         ttsEngine?.setAudioAttributes(
             AudioAttributes.Builder()
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
