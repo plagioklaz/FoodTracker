@@ -397,6 +397,12 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
         val listener = TextToSpeech.OnInitListener { status ->
             if (status == TextToSpeech.SUCCESS) {
                 engine?.language = Locale("ru", "RU")
+                engine?.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .build()
+                )
                 engine?.setPitch(vm.ttsPitch.value)
                 engine?.setSpeechRate(vm.ttsSpeed.value)
                 engine?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -434,79 +440,10 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
         val textToSpeak = event.fallbackText
         val utteranceId = "ft_voice_${event.id}"
 
-        // Ждём до 1.5 сек, если выбранный пользователем TTS-движок ещё инициализируется
-        var waitInit = 0
-        while (!isTtsReady && waitInit < 1500) {
-            kotlinx.coroutines.delay(100)
-            waitInit += 100
-        }
-
         isTtsSpeaking = true
-        val chunkSequence = opusPackManager.buildChunkSequenceForEvent(
-            productId = event.productId,
-            amount = event.amount,
-            unitType = event.unitType,
-            specialKey = event.specialKey
-        )
-        if (chunkSequence != null) {
-            vm.appendVoiceSourceTag("Opus")
-            opusPackManager.playChunkSequence(chunkSequence, playbackSpeed = vm.ttsSpeed.value) {
-                isTtsSpeaking = false
-            }
-            return@LaunchedEffect
-        }
-        vm.appendVoiceSourceTag("TTS")
-
-        ttsEngine?.language = Locale("ru", "RU"); ttsEngine?.setPitch(vm.ttsPitch.value); ttsEngine?.setSpeechRate(vm.ttsSpeed.value)
-        val currentPitch = vm.ttsPitch.value
-        val currentSpeed = vm.ttsSpeed.value
-        ttsEngine?.setPitch(currentPitch)
-        ttsEngine?.setSpeechRate(currentSpeed)
-        ttsEngine?.setAudioAttributes(
-            AudioAttributes.Builder()
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .build()
-        )
-        val voicePackDir = File(context.filesDir, "voice_pack")
-        val normalizedFileKey = textToSpeak.lowercase().replace('ё', 'е')
-            .replace(Regex("[^a-zа-я0-9]+"), "_").trim('_')
-        val customAudioFile = listOf("mp3", "wav", "ogg", "m4a")
-            .map { ext -> File(voicePackDir, "$normalizedFileKey.$ext") }
-            .firstOrNull { it.exists() && it.length() > 200L }
-
-        if (customAudioFile != null) {
-            try {
-                MediaPlayer().apply {
-                    setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .build()
-                    )
-                    setDataSource(customAudioFile.absolutePath)
-                    setOnPreparedListener { it.start() }
-                    setOnCompletionListener {
-                        isTtsSpeaking = false
-                        try { it.release() } catch (_: Exception) {}
-                    }
-                    setOnErrorListener { p, _, _ ->
-                        isTtsSpeaking = false
-                        try { p.release() } catch (_: Exception) {}
-                        true
-                    }
-                    prepareAsync()
-                }
-            } catch (_: Exception) {
-                ttsEngine?.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
-            }
-        } else {
-            ttsEngine?.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
-        }
-
-        // Защитный сброс флага речи на случай, если системный синтезатор не вызвал onDone
-        kotlinx.coroutines.delay(2200)
-        isTtsSpeaking = false
+        ttsEngine?.setPitch(vm.ttsPitch.value)
+        ttsEngine?.setSpeechRate(vm.ttsSpeed.value)
+        ttsEngine?.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
     }
 
     // Гарантированное закрытие приложения после полного окончания фразы "Приятного аппетита!"
@@ -1440,7 +1377,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                 }
                 isCreatingNewProduct = false; editingProduct = null; prefilledData = null; startCameraImmediately = false
             },
-            onDelete = editingProduct?.let { prod -> { opusPackManager.deleteProductChunk(prod.id); vm.deleteProduct(prod); editingProduct = null } }
+            onDelete = editingProduct?.let { prod -> { vm.deleteProduct(prod); editingProduct = null } }
         )
     }
 
@@ -3653,31 +3590,9 @@ fun SettingsDialog(
                                     )
                                 }
 
-                                val opusMgr = remember { OpusVoicePackManager(context) }
-                                val allDbProducts by vm.products.collectAsState()
-
                                 OutlinedButton(
                                     onClick = {
-                                        val firstProd = allDbProducts.firstOrNull { it.usageCount >= 0 }
-                                        if (opusMgr.hasPackInstalled() && firstProd != null) {
-                                            val testSeq = opusMgr.buildChunkSequenceForEvent(firstProd.id, 100f, "g")
-                                            if (testSeq != null) {
-                                                settingsScope.launch {
-                                                    opusMgr.playChunkSequence(testSeq, playbackSpeed = vm.ttsSpeed.value) {}
-                                                }
-                                                return@OutlinedButton
-                                            }
-                                        }
-                                        settingsScope.launch {
-                                            val playedNeural = opusMgr.previewNeuralVoice(
-                                                "Продукт салат Фриллис добавлен, сто грамм!",
-                                                ttsPitch,
-                                                ttsSpeed
-                                            )
-                                            if (!playedNeural) {
-                                                vm.speakTestPhrase("Продукт салат Фриллис добавлен, сто грамм!")
-                                            }
-                                        }
+                                        vm.speakTestPhrase("Продукт салат Фриллис добавлен, сто грамм!")
                                     },
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                     modifier = Modifier.fillMaxWidth().height(32.dp)
@@ -3685,70 +3600,6 @@ fun SettingsDialog(
                                     Text("Проверить голос", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                 }
 
-                                val isGeneratingOpus by vm.isGeneratingOpus.collectAsState()
-                                val opusStatusMsg by vm.opusStatusMessage.collectAsState()
-                                val (packCount, packBytes) = remember(isGeneratingOpus, opusStatusMsg) { opusMgr.getPackStats() }
-
-                                val displayOpusStatus = opusStatusMsg ?: if (packCount > 0) {
-                                    "✓ Активен Opus-пакет: $packCount чанков (${packBytes / 1024} КБ)"
-                                } else {
-                                    "Сначала подстройте голос, затем нажмите «Сгенерировать Opus-пакет»"
-                                }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    FilledTonalButton(
-                                        onClick = {
-                                            if (isGeneratingOpus) return@FilledTonalButton
-                                            vm.setOpusGenerationState(true, "Инициализация движка TTS...")
-                                            settingsScope.launch {
-                                                val (created, summary) = opusMgr.generateFullPackWithEngine(
-                                                    enginePackage = "",
-                                                    pitch = ttsPitch,
-                                                    speed = ttsSpeed,
-                                                    products = allDbProducts,
-                                                    onProgress = { cur, tot, word ->
-                                                        vm.setOpusGenerationState(true, "Генерация Opus: $cur / $tot ($word)")
-                                                    }
-                                                )
-                                                vm.setOpusGenerationState(false, summary)
-                                                Toast.makeText(context, summary, Toast.LENGTH_LONG).show()
-                                            }
-                                        },
-                                        enabled = !isGeneratingOpus,
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                        modifier = Modifier.weight(1f).height(32.dp)
-                                    ) {
-                                        Text(
-                                            text = if (isGeneratingOpus) "Идёт запись..." else "Сгенерировать Opus-пакет",
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1
-                                        )
-                                    }
-
-                                    if (!isGeneratingOpus && packCount > 0) {
-                                        OutlinedButton(
-                                            onClick = {
-                                                opusMgr.packDir.listFiles()?.forEach { it.delete() }
-                                                vm.setOpusGenerationState(false, "Opus-пакет удалён (используется живой TTS)")
-                                                Toast.makeText(context, "Opus-пакет очищен", Toast.LENGTH_SHORT).show()
-                                            },
-                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                            modifier = Modifier.height(32.dp)
-                                        ) {
-                                            Text("Сброс", fontSize = 11.sp)
-                                        }
-                                    }
-                                }
-                                Text(
-                                    text = displayOpusStatus,
-                                    fontSize = 10.sp,
-                                    fontWeight = if (packCount > 0 || isGeneratingOpus) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (packCount > 0) Color(0xFF1B5E20) else Color.DarkGray
-                                )
                             }
                         }
                     }
