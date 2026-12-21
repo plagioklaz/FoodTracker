@@ -584,7 +584,7 @@ class OpusVoicePackManager(private val context: Context) {
         return if (files.all { it.exists() }) files else null
     }
 
-    suspend fun playChunkSequence(files: List<File>, onComplete: () -> Unit) {
+    suspend fun playChunkSequence(files: List<File>, playbackSpeed: Float = 1.0f, onComplete: () -> Unit) {
         if (files.isEmpty()) {
             onComplete()
             return
@@ -609,6 +609,9 @@ class OpusVoicePackManager(private val context: Context) {
                         true
                     }
                     mp.prepare()
+                    try {
+                        mp.playbackParams = mp.playbackParams.setSpeed(playbackSpeed.coerceIn(0.6f, 1.8f))
+                    } catch (_: Exception) {}
                     mp.start()
                     withTimeoutOrNull(3500) { done.await() }
                 } catch (_: Exception) {}

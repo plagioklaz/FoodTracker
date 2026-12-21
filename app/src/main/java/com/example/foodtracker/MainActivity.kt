@@ -450,7 +450,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
         )
         if (chunkSequence != null) {
             vm.appendVoiceSourceTag("Opus")
-            opusPackManager.playChunkSequence(chunkSequence) {
+            opusPackManager.playChunkSequence(chunkSequence, playbackSpeed = vm.ttsSpeed.value) {
                 isTtsSpeaking = false
             }
             return@LaunchedEffect
@@ -3663,7 +3663,7 @@ fun SettingsDialog(
                                             val testSeq = opusMgr.buildChunkSequenceForEvent(firstProd.id, 100f, "g")
                                             if (testSeq != null) {
                                                 settingsScope.launch {
-                                                    opusMgr.playChunkSequence(testSeq) {}
+                                                    opusMgr.playChunkSequence(testSeq, playbackSpeed = vm.ttsSpeed.value) {}
                                                 }
                                                 return@OutlinedButton
                                             }
