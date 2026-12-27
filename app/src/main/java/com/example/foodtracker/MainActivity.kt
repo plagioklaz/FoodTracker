@@ -1,6 +1,15 @@
 package com.example.foodtracker
 
 import android.Manifest
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+
 import android.app.Activity
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -486,6 +495,7 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
     }
 
     var showSettingsDialog by remember { mutableStateOf(false) }
+    var showStatsScreen by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
     var isAppResumed by remember { mutableStateOf(true) }
 
@@ -643,15 +653,40 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                                 Icon(Icons.Default.ChevronLeft, contentDescription = "Назад", modifier = Modifier.size(18.dp))
                             }
                             Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .clickable { showDatePicker = true }
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            ) {
-                                Icon(Icons.Default.CalendarToday, contentDescription = null, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary)
-                                Spacer(Modifier.width(4.dp))
-                                Text(formattedDateLabel, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            }
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        IconButton(
+                            onClick = { vm.shiftSelectedDate(-1) },
+                            modifier = Modifier.size(44.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ChevronLeft,
+                                contentDescription = "Предыдущий день",
+                                modifier = Modifier.size(34.dp)
+                            )
+                        }
+                        FilledTonalIconButton(
+                            onClick = { showStatsScreen = true },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.BarChart,
+                                contentDescription = "Статистика",
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { vm.shiftSelectedDate(1) },
+                            modifier = Modifier.size(44.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ChevronRight,
+                                contentDescription = "Следующий день",
+                                modifier = Modifier.size(34.dp)
+                            )
+                        }
+                    }
                             IconButton(onClick = { vm.shiftDateByDays(1) }, modifier = Modifier.size(30.dp)) {
                                 Icon(Icons.Default.ChevronRight, contentDescription = "Вперёд", modifier = Modifier.size(18.dp))
                             }
@@ -1378,6 +1413,13 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
                 isCreatingNewProduct = false; editingProduct = null; prefilledData = null; startCameraImmediately = false
             },
             onDelete = editingProduct?.let { prod -> { vm.deleteProduct(prod); editingProduct = null } }
+        )
+    }
+
+    if (showStatsScreen) {
+        StatsFullScreen(
+            vm = vm,
+            onDismiss = { showStatsScreen = false }
         )
     }
 
@@ -4099,6 +4141,460 @@ fun PinnedPhotoGrid(
                     }
                 }
             }
+        }
+    }
+}
+
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun StatsFullScreen(
+    vm: FoodViewModel,
+    onDismiss: () -> Unit
+) {
+    BackHandler(enabled = true) { onDismiss() }
+
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
+    val coroutineScope = rememberCoroutineScope()
+
+    val todayCal = remember { Calendar.getInstance() }
+    var selectedYear by remember { mutableIntStateOf(todayCal.get(Calendar.YEAR)) }
+    var selectedMonth by remember { mutableIntStateOf(todayCal.get(Calendar.MONTH)) } // 0..11
+
+    // Строго текущая календарная неделя: Понедельник (0) .. Воскресенье (6)
+    val weekDays = remember {
+        val mon = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            val dow = get(Calendar.DAY_OF_WEEK)
+            val offsetFromMonday = if (dow == Calendar.SUNDAY) -6 else (Calendar.MONDAY - dow)
+            add(Calendar.DAY_OF_MONTH, offsetFromMonday)
+        }
+        val labels = listOf("ПН", "ВТ", "СР", "ЧТ", "ПТ", "СБ", "ВС")
+        labels.mapIndexed { idx, lbl ->
+            val c = (mon.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, idx) }
+            val key = String.format(
+                Locale.US,
+                "%04d-%02d-%02d",
+                c.get(Calendar.YEAR),
+                c.get(Calendar.MONTH) + 1,
+                c.get(Calendar.DAY_OF_MONTH)
+            )
+            lbl to key
+        }
+    }
+
+    var weekKcalMap by remember { mutableStateOf<Map<String, Float>>(emptyMap()) }
+    var monthKcalMap by remember { mutableStateOf<Map<String, Float>>(emptyMap()) }
+    var yearKcalMap by remember { mutableStateOf<Map<String, Float>>(emptyMap()) }
+
+    LaunchedEffect(Unit) {
+        val mon = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            val dow = get(Calendar.DAY_OF_WEEK)
+            val offsetFromMonday = if (dow == Calendar.SUNDAY) -6 else (Calendar.MONDAY - dow)
+            add(Calendar.DAY_OF_MONTH, offsetFromMonday)
+        }
+        val sun = (mon.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 6) }
+        weekKcalMap = vm.loadDailyKcalForRange(mon.timeInMillis, sun.timeInMillis)
+    }
+
+    LaunchedEffect(selectedYear, selectedMonth) {
+        val mStart = Calendar.getInstance().apply {
+            clear()
+            set(selectedYear, selectedMonth, 1, 0, 0, 0)
+        }
+        val mEnd = (mStart.clone() as Calendar).apply {
+            set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
+        }
+        monthKcalMap = vm.loadDailyKcalForRange(mStart.timeInMillis, mEnd.timeInMillis)
+    }
+
+    val currentYear = remember { Calendar.getInstance().get(Calendar.YEAR) }
+    LaunchedEffect(currentYear) {
+        val yStart = Calendar.getInstance().apply {
+            clear()
+            set(currentYear, Calendar.JANUARY, 1, 0, 0, 0)
+        }
+        val yEnd = Calendar.getInstance().apply {
+            clear()
+            set(currentYear, Calendar.DECEMBER, 31, 23, 59, 59)
+        }
+        yearKcalMap = vm.loadDailyKcalForRange(yStart.timeInMillis, yEnd.timeInMillis)
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(100f)
+            .systemBarsPadding(),
+        color = MaterialTheme.colorScheme.background
+    ) {
+        // reverseLayout = true: свайп пальцем слева направо переключает Неделя (0) -> Месяц (1) -> Год (2)
+        HorizontalPager(
+            state = pagerState,
+            reverseLayout = true,
+            modifier = Modifier.fillMaxSize()
+        ) { page ->
+            when (page) {
+                0 -> StatsWeekPage(weekDays = weekDays, kcalMap = weekKcalMap)
+                1 -> StatsMonthPage(
+                    year = selectedYear,
+                    month = selectedMonth,
+                    kcalMap = monthKcalMap,
+                    onPrevMonth = {
+                        if (selectedMonth == 0) {
+                            selectedMonth = 11
+                            selectedYear -= 1
+                        } else {
+                            selectedMonth -= 1
+                        }
+                    },
+                    onNextMonth = {
+                        if (selectedMonth == 11) {
+                            selectedMonth = 0
+                            selectedYear += 1
+                        } else {
+                            selectedMonth += 1
+                        }
+                    }
+                )
+                else -> StatsYearPage(
+                    year = currentYear,
+                    kcalMap = yearKcalMap,
+                    onSelectMonth = { targetMonth ->
+                        selectedYear = currentYear
+                        selectedMonth = targetMonth
+                        coroutineScope.launch {
+                            pagerState.animateScrollToPage(1)
+                        }
+                    }
+                )
+            }
+        }
+    }
+}
+
+private val STAT_GREEN = Color(0xFF2E7D32)
+private val STAT_RED = Color(0xFFD32F2F)
+private val STAT_BORDEAUX = Color(0xFF6A0DAD).copy(red = 0.50f, green = 0.0f, blue = 0.13f, alpha = 1f)
+private const val STAT_MAX_KCAL = 4000f
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawHorizontalKcalBar(
+    kcal: Float,
+    top: Float,
+    barHeight: Float
+) {
+    if (kcal <= 0f) return
+    val clampedTotal = kcal.coerceAtMost(STAT_MAX_KCAL)
+    val width3000 = size.width * (3000f / STAT_MAX_KCAL)
+    val mainKcal = clampedTotal.coerceAtMost(3000f)
+    val mainWidth = size.width * (mainKcal / STAT_MAX_KCAL)
+
+    if (mainWidth > 0f) {
+        drawRect(
+            brush = Brush.horizontalGradient(
+                colors = listOf(STAT_GREEN, Color(0xFFF9A825), STAT_RED),
+                startX = 0f,
+                endX = width3000.coerceAtLeast(1f)
+            ),
+            topLeft = Offset(0f, top),
+            size = Size(mainWidth, barHeight)
+        )
+    }
+
+    if (kcal > 3000f) {
+        val extraWidth = (size.width * (clampedTotal / STAT_MAX_KCAL)) - width3000
+        if (extraWidth > 0f) {
+            drawRect(
+                color = STAT_BORDEAUX,
+                topLeft = Offset(width3000, top),
+                size = Size(extraWidth, barHeight)
+            )
+        }
+    }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawReferenceThresholdLines() {
+    val x2500 = size.width * (2500f / STAT_MAX_KCAL)
+    val x3000 = size.width * (3000f / STAT_MAX_KCAL)
+    drawLine(
+        color = STAT_GREEN,
+        start = Offset(x2500, 0f),
+        end = Offset(x2500, size.height),
+        strokeWidth = 2.5f
+    )
+    drawLine(
+        color = STAT_RED,
+        start = Offset(x3000, 0f),
+        end = Offset(x3000, size.height),
+        strokeWidth = 2.5f
+    )
+}
+
+@Composable
+private fun StatsWeekPage(
+    weekDays: List<Pair<String, String>>,
+    kcalMap: Map<String, Float>
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 12.dp, vertical = 14.dp)
+    ) {
+        Text(
+            text = "Неделя (ПН – ВС)",
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(bottom = 12.dp)
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        ) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                // Левая колонка: дни недели ПН..ВС и количество ккал
+                Column(
+                    modifier = Modifier
+                        .width(92.dp)
+                        .fillMaxHeight(),
+                    verticalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    weekDays.forEach { (label, key) ->
+                        val kcal = kotlin.math.round(kcalMap[key] ?: 0f).toInt()
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "$kcal",
+                                fontSize = 13.sp,
+                                color = if (kcal > 3000) STAT_BORDEAUX else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(end = 8.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Правая область: горизонтальные столбики 0..4000 ккал и сквозные линии 2500 / 3000
+                Canvas(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                ) {
+                    val count = weekDays.size
+                    val slotH = size.height / count.toFloat()
+                    val barH = slotH * 0.54f
+                    weekDays.forEachIndexed { idx, (_, key) ->
+                        val kcal = kcalMap[key] ?: 0f
+                        val top = idx * slotH + (slotH - barH) / 2f
+                        drawHorizontalKcalBar(kcal = kcal, top = top, barHeight = barH)
+                    }
+                    drawReferenceThresholdLines()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatsMonthPage(
+    year: Int,
+    month: Int,
+    kcalMap: Map<String, Float>,
+    onPrevMonth: () -> Unit,
+    onNextMonth: () -> Unit
+) {
+    val monthNamesRu = remember {
+        listOf(
+            "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
+            "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"
+        )
+    }
+    val daysInMonth = remember(year, month) {
+        Calendar.getInstance().apply {
+            clear()
+            set(year, month, 1)
+        }.getActualMaximum(Calendar.DAY_OF_MONTH)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            IconButton(onClick = onPrevMonth, modifier = Modifier.size(38.dp)) {
+                Icon(Icons.Default.ChevronLeft, contentDescription = "Предыдущий месяц", modifier = Modifier.size(28.dp))
+            }
+            Text(
+                text = "${monthNamesRu[month]} $year",
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 12.dp)
+            )
+            IconButton(onClick = onNextMonth, modifier = Modifier.size(38.dp)) {
+                Icon(Icons.Default.ChevronRight, contentDescription = "Следующий месяц", modifier = Modifier.size(28.dp))
+            }
+        }
+
+        // Все дни месяца 1..daysInMonth вписаны в один экран без скролла;
+        // построчных номеров и слова "ккал" нет, подписываются только экстремумы > 3000 ккал (только число)
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        ) {
+            val totalHeightPx = constraints.maxHeight.toFloat()
+            val slotH = if (daysInMonth > 0) totalHeightPx / daysInMonth.toFloat() else 0f
+
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val barH = (slotH * 0.72f).coerceAtLeast(2f)
+                for (day in 1..daysInMonth) {
+                    val key = String.format(Locale.US, "%04d-%02d-%02d", year, month + 1, day)
+                    val kcal = kcalMap[key] ?: 0f
+                    val top = (day - 1) * slotH + (slotH - barH) / 2f
+                    drawHorizontalKcalBar(kcal = kcal, top = top, barHeight = barH)
+                }
+                drawReferenceThresholdLines()
+            }
+
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            for (day in 1..daysInMonth) {
+                val key = String.format(Locale.US, "%04d-%02d-%02d", year, month + 1, day)
+                val kcal = kcalMap[key] ?: 0f
+                if (kcal > 3000f) {
+                    val valInt = kotlin.math.round(kcal).toInt()
+                    val fraction = (kcal.coerceAtMost(STAT_MAX_KCAL) / STAT_MAX_KCAL).coerceAtMost(0.88f)
+                    val topDp = with(density) { ((day - 1) * slotH).toDp() }
+                    val xDp = maxWidth * fraction + 3.dp
+                    Text(
+                        text = "$valInt",
+                        fontSize = 9.sp,
+                        lineHeight = 9.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = STAT_BORDEAUX,
+                        modifier = Modifier.offset(x = xDp, y = topDp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatsYearPage(
+    year: Int,
+    kcalMap: Map<String, Float>,
+    onSelectMonth: (Int) -> Unit
+) {
+    val monthShortRu = remember {
+        listOf("ЯНВ", "ФЕВ", "МАР", "АПР", "МАЙ", "ИЮН", "ИЮЛ", "АВГ", "СЕН", "ОКТ", "НОЯ", "ДЕК")
+    }
+    val yearDays = remember(year) {
+        val list = mutableListOf<Triple<Int, String, Boolean>>() // monthIndex, key, isFirstDayOfMonth
+        val cal = Calendar.getInstance().apply {
+            clear()
+            set(year, Calendar.JANUARY, 1)
+        }
+        val totalDays = cal.getActualMaximum(Calendar.DAY_OF_YEAR)
+        for (i in 0 until totalDays) {
+            val m = cal.get(Calendar.MONTH)
+            val d = cal.get(Calendar.DAY_OF_MONTH)
+            val key = String.format(Locale.US, "%04d-%02d-%02d", year, m + 1, d)
+            list.add(Triple(m, key, d == 1))
+            cal.add(Calendar.DAY_OF_YEAR, 1)
+        }
+        list
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 6.dp, vertical = 4.dp)
+    ) {
+        // Левая ось с вертикальными подписями месяцев и засечками; тап по месяцу открывает экран месяца
+        Column(
+            modifier = Modifier
+                .width(24.dp)
+                .fillMaxHeight()
+        ) {
+            for (m in 0..11) {
+                val daysCount = yearDays.count { it.first == m }.coerceAtLeast(28)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(daysCount.toFloat())
+                        .clickable { onSelectMonth(m) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = monthShortRu[m],
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        modifier = Modifier.graphicsLayer { rotationZ = -90f }
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.align(Alignment.TopCenter),
+                        thickness = 1.dp,
+                        color = MaterialTheme.colorScheme.outline
+                    )
+                }
+            }
+        }
+
+        // График на все 365/366 дней в один экран без скролла и без подписей экстремумов
+        Canvas(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .pointerInput(yearDays) {
+                    detectTapGestures { offset ->
+                        val ratioY = (offset.y / size.height.coerceAtLeast(1)).coerceIn(0f, 0.9999f)
+                        val dayIdx = (ratioY * yearDays.size).toInt().coerceIn(0, yearDays.lastIndex)
+                        onSelectMonth(yearDays[dayIdx].first)
+                    }
+                }
+        ) {
+            val total = yearDays.size.coerceAtLeast(1)
+            val stepH = size.height / total.toFloat()
+            yearDays.forEachIndexed { idx, (_, key, isMonthStart) ->
+                val y = idx * stepH
+                if (isMonthStart && idx > 0) {
+                    drawLine(
+                        color = Color.Gray.copy(alpha = 0.25f),
+                        start = Offset(0f, y),
+                        end = Offset(size.width, y),
+                        strokeWidth = 1f
+                    )
+                }
+                val kcal = kcalMap[key] ?: 0f
+                if (kcal > 0f) {
+                    drawHorizontalKcalBar(kcal = kcal, top = y, barHeight = stepH.coerceAtLeast(1.1f))
+                }
+            }
+            drawReferenceThresholdLines()
         }
     }
 }

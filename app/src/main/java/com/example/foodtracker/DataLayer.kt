@@ -167,6 +167,8 @@ interface FoodDao {
 
     @Delete
     suspend fun deleteDiaryEntry(entry: DiaryEntry)
+    @Query("SELECT * FROM diary_entries WHERE timestamp BETWEEN :startMillis AND :endMillis ORDER BY timestamp ASC")
+    suspend fun getDiaryEntriesBetween(startMillis: Long, endMillis: Long): List<DiaryEntry>
 }
 
 @Database(entities = [Product::class, DiaryEntry::class], version = 4, exportSchema = false)

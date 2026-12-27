@@ -1304,6 +1304,51 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    suspend fun loadDailyKcalForRange(startDayMillis: Long, endDayMillis: Long): Map<String, Float> {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val result = mutableMapOf<String, Float>()
+            val allProdsById = products.value.associateBy { it.id }
+            val cal = Calendar.getInstance()
+            val cur = Calendar.getInstance().apply {
+                timeInMillis = startDayMillis
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            val endCal = Calendar.getInstance().apply {
+                timeInMillis = endDayMillis
+                set(Calendar.HOUR_OF_DAY, 23)
+                set(Calendar.MINUTE, 59)
+                set(Calendar.SECOND, 59)
+                set(Calendar.MILLISECOND, 999)
+            }
+            val allEntries = dao.getDiaryEntriesBetween(cur.timeInMillis, endCal.timeInMillis)
+            for (entry in allEntries) {
+                val prod = allProdsById[entry.productId] ?: continue
+                cal.timeInMillis = entry.timestamp
+                val key = String.format(
+                    java.util.Locale.US,
+                    "%04d-%02d-%02d",
+                    cal.get(Calendar.YEAR),
+                    cal.get(Calendar.MONTH) + 1,
+                    cal.get(Calendar.DAY_OF_MONTH)
+                )
+                val kcal = (prod.kcalPer100 * entry.gramsConsumed) / 100f
+                result[key] = (result[key] ?: 0f) + kcal
+            }
+            result
+        }
+    }
+
+    fun shiftSelectedDate(deltaDays: Int) {
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = _selectedDateMillis.value
+            add(Calendar.DAY_OF_MONTH, deltaDays)
+        }
+        _selectedDateMillis.value = cal.timeInMillis
+    }
+
     fun addFoodToDiary(product: Product, grams: Float) {
         viewModelScope.launch {
             val now = Calendar.getInstance()
