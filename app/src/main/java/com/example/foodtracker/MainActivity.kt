@@ -4161,8 +4161,7 @@ fun StatsFullScreen(
     var selectedYear by remember { mutableIntStateOf(todayCal.get(Calendar.YEAR)) }
     var selectedMonth by remember { mutableIntStateOf(todayCal.get(Calendar.MONTH)) } // 0..11
 
-    // Строго текущая календарная неделя: Понедельник (0) .. Воскресенье (6)
-    val weekDays = remember {
+    var selectedWeekMondayMillis by remember {
         val mon = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, 0)
             set(Calendar.MINUTE, 0)
@@ -4172,6 +4171,11 @@ fun StatsFullScreen(
             val offsetFromMonday = if (dow == Calendar.SUNDAY) -6 else (Calendar.MONDAY - dow)
             add(Calendar.DAY_OF_MONTH, offsetFromMonday)
         }
+        mutableStateOf(mon.timeInMillis)
+    }
+
+    val weekDays = remember(selectedWeekMondayMillis) {
+        val mon = Calendar.getInstance().apply { timeInMillis = selectedWeekMondayMillis }
         val labels = listOf("ПН", "ВТ", "СР", "ЧТ", "ПТ", "СБ", "ВС")
         labels.mapIndexed { idx, lbl ->
             val c = (mon.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, idx) }
@@ -4186,20 +4190,25 @@ fun StatsFullScreen(
         }
     }
 
+    val weekRangeTitle = remember(selectedWeekMondayMillis) {
+        val mon = Calendar.getInstance().apply { timeInMillis = selectedWeekMondayMillis }
+        val sun = (mon.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 6) }
+        String.format(
+            Locale.US,
+            "%02d.%02d – %02d.%02d",
+            mon.get(Calendar.DAY_OF_MONTH),
+            mon.get(Calendar.MONTH) + 1,
+            sun.get(Calendar.DAY_OF_MONTH),
+            sun.get(Calendar.MONTH) + 1
+        )
+    }
+
     var weekKcalMap by remember { mutableStateOf<Map<String, Float>>(emptyMap()) }
     var monthKcalMap by remember { mutableStateOf<Map<String, Float>>(emptyMap()) }
     var yearKcalMap by remember { mutableStateOf<Map<String, Float>>(emptyMap()) }
 
-    LaunchedEffect(Unit) {
-        val mon = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-            val dow = get(Calendar.DAY_OF_WEEK)
-            val offsetFromMonday = if (dow == Calendar.SUNDAY) -6 else (Calendar.MONDAY - dow)
-            add(Calendar.DAY_OF_MONTH, offsetFromMonday)
-        }
+    LaunchedEffect(selectedWeekMondayMillis) {
+        val mon = Calendar.getInstance().apply { timeInMillis = selectedWeekMondayMillis }
         val sun = (mon.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 6) }
         weekKcalMap = vm.loadDailyKcalForRange(mon.timeInMillis, sun.timeInMillis)
     }
@@ -4235,14 +4244,31 @@ fun StatsFullScreen(
             .systemBarsPadding(),
         color = MaterialTheme.colorScheme.background
     ) {
-        // reverseLayout = true: свайп пальцем слева направо переключает Неделя (0) -> Месяц (1) -> Год (2)
         HorizontalPager(
             state = pagerState,
             reverseLayout = true,
             modifier = Modifier.fillMaxSize()
         ) { page ->
             when (page) {
-                0 -> StatsWeekPage(weekDays = weekDays, kcalMap = weekKcalMap)
+                0 -> StatsWeekPage(
+                    weekTitle = weekRangeTitle,
+                    weekDays = weekDays,
+                    kcalMap = weekKcalMap,
+                    onPrevWeek = {
+                        val c = Calendar.getInstance().apply {
+                            timeInMillis = selectedWeekMondayMillis
+                            add(Calendar.DAY_OF_MONTH, -7)
+                        }
+                        selectedWeekMondayMillis = c.timeInMillis
+                    },
+                    onNextWeek = {
+                        val c = Calendar.getInstance().apply {
+                            timeInMillis = selectedWeekMondayMillis
+                            add(Calendar.DAY_OF_MONTH, 7)
+                        }
+                        selectedWeekMondayMillis = c.timeInMillis
+                    }
+                )
                 1 -> StatsMonthPage(
                     year = selectedYear,
                     month = selectedMonth,
@@ -4261,6 +4287,12 @@ fun StatsFullScreen(
                             selectedYear += 1
                         } else {
                             selectedMonth += 1
+                        }
+                    },
+                    onSelectWeekMonday = { mondayMillis ->
+                        selectedWeekMondayMillis = mondayMillis
+                        coroutineScope.launch {
+                            pagerState.animateScrollToPage(0)
                         }
                     }
                 )
@@ -4339,28 +4371,62 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawReferenceThresh
 
 @Composable
 private fun StatsWeekPage(
+    weekTitle: String,
     weekDays: List<Pair<String, String>>,
-    kcalMap: Map<String, Float>
+    kcalMap: Map<String, Float>,
+    onPrevWeek: () -> Unit,
+    onNextWeek: () -> Unit
 ) {
+    val avgKcal = remember(weekDays, kcalMap) {
+        val nonZero = weekDays.mapNotNull { (_, key) ->
+            val v = kcalMap[key] ?: 0f
+            if (v > 0f) v else null
+        }
+        if (nonZero.isEmpty()) 0 else kotlin.math.round(nonZero.average()).toInt()
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 12.dp, vertical = 14.dp)
+            .padding(horizontal = 12.dp, vertical = 12.dp)
     ) {
-        Text(
-            text = "Неделя (ПН – ВС)",
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(bottom = 12.dp)
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            IconButton(onClick = onPrevWeek, modifier = Modifier.size(38.dp)) {
+                Icon(Icons.Default.ChevronLeft, contentDescription = "Предыдущая неделя", modifier = Modifier.size(28.dp))
+            }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(horizontal = 10.dp)
+            ) {
+                Text(
+                    text = weekTitle,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Среднее: $avgKcal ккал",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            IconButton(onClick = onNextWeek, modifier = Modifier.size(38.dp)) {
+                Icon(Icons.Default.ChevronRight, contentDescription = "Следующая неделя", modifier = Modifier.size(28.dp))
+            }
+        }
 
+        Spacer(Modifier.height(10.dp))
+
+        // График недели занимает не больше половины высоты экрана
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
+                .fillMaxHeight(0.48f)
         ) {
             Row(modifier = Modifier.fillMaxSize()) {
-                // Левая колонка: дни недели ПН..ВС и количество ккал
                 Column(
                     modifier = Modifier
                         .width(92.dp)
@@ -4389,7 +4455,6 @@ private fun StatsWeekPage(
                     }
                 }
 
-                // Правая область: горизонтальные столбики 0..4000 ккал и сквозные линии 2500 / 3000
                 Canvas(
                     modifier = Modifier
                         .weight(1f)
@@ -4397,7 +4462,7 @@ private fun StatsWeekPage(
                 ) {
                     val count = weekDays.size
                     val slotH = size.height / count.toFloat()
-                    val barH = slotH * 0.54f
+                    val barH = slotH * 0.56f
                     weekDays.forEachIndexed { idx, (_, key) ->
                         val kcal = kcalMap[key] ?: 0f
                         val top = idx * slotH + (slotH - barH) / 2f
@@ -4410,13 +4475,20 @@ private fun StatsWeekPage(
     }
 }
 
+private data class MonthWeekSlice(
+    val label: String,
+    val dayCount: Int,
+    val mondayMillis: Long
+)
+
 @Composable
 private fun StatsMonthPage(
     year: Int,
     month: Int,
     kcalMap: Map<String, Float>,
     onPrevMonth: () -> Unit,
-    onNextMonth: () -> Unit
+    onNextMonth: () -> Unit,
+    onSelectWeekMonday: (Long) -> Unit
 ) {
     val monthNamesRu = remember {
         listOf(
@@ -4431,10 +4503,53 @@ private fun StatsMonthPage(
         }.getActualMaximum(Calendar.DAY_OF_MONTH)
     }
 
+    val avgKcal = remember(year, month, daysInMonth, kcalMap) {
+        val nonZero = (1..daysInMonth).mapNotNull { day ->
+            val key = String.format(Locale.US, "%04d-%02d-%02d", year, month + 1, day)
+            val v = kcalMap[key] ?: 0f
+            if (v > 0f) v else null
+        }
+        if (nonZero.isEmpty()) 0 else kotlin.math.round(nonZero.average()).toInt()
+    }
+
+    // Разбиваем дни месяца на календарные недели (ПН–ВС) для засечек на левой оси и перехода по тапу
+    val weekSlices = remember(year, month, daysInMonth) {
+        fun mondayOf(y: Int, m: Int, d: Int): Long {
+            val c = Calendar.getInstance().apply {
+                clear()
+                set(y, m, d, 0, 0, 0)
+                val dow = get(Calendar.DAY_OF_WEEK)
+                val offset = if (dow == Calendar.SUNDAY) -6 else (Calendar.MONDAY - dow)
+                add(Calendar.DAY_OF_MONTH, offset)
+            }
+            return c.timeInMillis
+        }
+
+        val list = mutableListOf<MonthWeekSlice>()
+        var currentMon = mondayOf(year, month, 1)
+        var countInSlice = 0
+        var weekNum = 1
+        for (day in 1..daysInMonth) {
+            val mon = mondayOf(year, month, day)
+            if (mon != currentMon && countInSlice > 0) {
+                list.add(MonthWeekSlice("Н$weekNum", countInSlice, currentMon))
+                weekNum += 1
+                currentMon = mon
+                countInSlice = 1
+            } else {
+                countInSlice += 1
+            }
+        }
+        if (countInSlice > 0) {
+            list.add(MonthWeekSlice("Н$weekNum", countInSlice, currentMon))
+        }
+        list
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .padding(horizontal = 6.dp, vertical = 6.dp)
     ) {
         Row(
             modifier = Modifier
@@ -4446,55 +4561,130 @@ private fun StatsMonthPage(
             IconButton(onClick = onPrevMonth, modifier = Modifier.size(38.dp)) {
                 Icon(Icons.Default.ChevronLeft, contentDescription = "Предыдущий месяц", modifier = Modifier.size(28.dp))
             }
-            Text(
-                text = "${monthNamesRu[month]} $year",
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = 12.dp)
-            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(horizontal = 10.dp)
+            ) {
+                Text(
+                    text = "${monthNamesRu[month]} $year",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Среднее: $avgKcal ккал",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             IconButton(onClick = onNextMonth, modifier = Modifier.size(38.dp)) {
                 Icon(Icons.Default.ChevronRight, contentDescription = "Следующий месяц", modifier = Modifier.size(28.dp))
             }
         }
 
-        // Все дни месяца 1..daysInMonth вписаны в один экран без скролла;
-        // построчных номеров и слова "ккал" нет, подписываются только экстремумы > 3000 ккал (только число)
-        BoxWithConstraints(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
         ) {
-            val totalHeightPx = constraints.maxHeight.toFloat()
-            val slotH = if (daysInMonth > 0) totalHeightPx / daysInMonth.toFloat() else 0f
+            // Левая ось с засечками по неделям (как в годовом экране по месяцам)
+            Column(
+                modifier = Modifier
+                    .width(24.dp)
+                    .fillMaxHeight()
+            ) {
+                weekSlices.forEachIndexed { idx, slice ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(slice.dayCount.toFloat())
+                            .clickable { onSelectWeekMonday(slice.mondayMillis) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (slice.dayCount >= 2) {
+                            Text(
+                                text = slice.label,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                modifier = Modifier.graphicsLayer { rotationZ = -90f }
+                            )
+                        }
+                        if (idx > 0) {
+                            HorizontalDivider(
+                                modifier = Modifier.align(Alignment.TopCenter),
+                                thickness = 1.dp,
+                                color = MaterialTheme.colorScheme.outline
+                            )
+                        }
+                    }
+                }
+            }
 
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val barH = (slotH * 0.72f).coerceAtLeast(2f)
+            BoxWithConstraints(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .pointerInput(year, month, daysInMonth) {
+                        detectTapGestures { offset ->
+                            val ratioY = (offset.y / size.height.coerceAtLeast(1)).coerceIn(0f, 0.9999f)
+                            val targetDay = (ratioY * daysInMonth).toInt().coerceIn(0, daysInMonth - 1) + 1
+                            val c = Calendar.getInstance().apply {
+                                clear()
+                                set(year, month, targetDay, 0, 0, 0)
+                                val dow = get(Calendar.DAY_OF_WEEK)
+                                val diff = if (dow == Calendar.SUNDAY) -6 else (Calendar.MONDAY - dow)
+                                add(Calendar.DAY_OF_MONTH, diff)
+                            }
+                            onSelectWeekMonday(c.timeInMillis)
+                        }
+                    }
+            ) {
+                val totalHeightPx = constraints.maxHeight.toFloat()
+                val slotH = if (daysInMonth > 0) totalHeightPx / daysInMonth.toFloat() else 0f
+
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val barH = (slotH * 0.72f).coerceAtLeast(2f)
+                    var dayCursor = 0
+                    weekSlices.forEachIndexed { idx, slice ->
+                        if (idx > 0) {
+                            val sepY = dayCursor * slotH
+                            drawLine(
+                                color = Color.Gray.copy(alpha = 0.25f),
+                                start = Offset(0f, sepY),
+                                end = Offset(size.width, sepY),
+                                strokeWidth = 1f
+                            )
+                        }
+                        dayCursor += slice.dayCount
+                    }
+                    for (day in 1..daysInMonth) {
+                        val key = String.format(Locale.US, "%04d-%02d-%02d", year, month + 1, day)
+                        val kcal = kcalMap[key] ?: 0f
+                        val top = (day - 1) * slotH + (slotH - barH) / 2f
+                        drawHorizontalKcalBar(kcal = kcal, top = top, barHeight = barH)
+                    }
+                    drawReferenceThresholdLines()
+                }
+
+                val density = androidx.compose.ui.platform.LocalDensity.current
                 for (day in 1..daysInMonth) {
                     val key = String.format(Locale.US, "%04d-%02d-%02d", year, month + 1, day)
                     val kcal = kcalMap[key] ?: 0f
-                    val top = (day - 1) * slotH + (slotH - barH) / 2f
-                    drawHorizontalKcalBar(kcal = kcal, top = top, barHeight = barH)
-                }
-                drawReferenceThresholdLines()
-            }
-
-            val density = androidx.compose.ui.platform.LocalDensity.current
-            for (day in 1..daysInMonth) {
-                val key = String.format(Locale.US, "%04d-%02d-%02d", year, month + 1, day)
-                val kcal = kcalMap[key] ?: 0f
-                if (kcal > 3000f) {
-                    val valInt = kotlin.math.round(kcal).toInt()
-                    val fraction = (kcal.coerceAtMost(STAT_MAX_KCAL) / STAT_MAX_KCAL).coerceAtMost(0.88f)
-                    val topDp = with(density) { ((day - 1) * slotH).toDp() }
-                    val xDp = maxWidth * fraction + 3.dp
-                    Text(
-                        text = "$valInt",
-                        fontSize = 9.sp,
-                        lineHeight = 9.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = STAT_BORDEAUX,
-                        modifier = Modifier.offset(x = xDp, y = topDp)
-                    )
+                    if (kcal > 3000f) {
+                        val valInt = kotlin.math.round(kcal).toInt()
+                        val fraction = (kcal.coerceAtMost(STAT_MAX_KCAL) / STAT_MAX_KCAL).coerceAtMost(0.88f)
+                        val topDp = with(density) { ((day - 1) * slotH).toDp() }
+                        val xDp = maxWidth * fraction + 3.dp
+                        Text(
+                            text = "$valInt",
+                            fontSize = 9.sp,
+                            lineHeight = 9.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = STAT_BORDEAUX,
+                            modifier = Modifier.offset(x = xDp, y = topDp)
+                        )
+                    }
                 }
             }
         }
@@ -4511,7 +4701,7 @@ private fun StatsYearPage(
         listOf("ЯНВ", "ФЕВ", "МАР", "АПР", "МАЙ", "ИЮН", "ИЮЛ", "АВГ", "СЕН", "ОКТ", "НОЯ", "ДЕК")
     }
     val yearDays = remember(year) {
-        val list = mutableListOf<Triple<Int, String, Boolean>>() // monthIndex, key, isFirstDayOfMonth
+        val list = mutableListOf<Triple<Int, String, Boolean>>()
         val cal = Calendar.getInstance().apply {
             clear()
             set(year, Calendar.JANUARY, 1)
@@ -4532,7 +4722,6 @@ private fun StatsYearPage(
             .fillMaxSize()
             .padding(horizontal = 6.dp, vertical = 4.dp)
     ) {
-        // Левая ось с вертикальными подписями месяцев и засечками; тап по месяцу открывает экран месяца
         Column(
             modifier = Modifier
                 .width(24.dp)
@@ -4564,7 +4753,6 @@ private fun StatsYearPage(
             }
         }
 
-        // График на все 365/366 дней в один экран без скролла и без подписей экстремумов
         Canvas(
             modifier = Modifier
                 .weight(1f)
@@ -4598,3 +4786,4 @@ private fun StatsYearPage(
         }
     }
 }
+
