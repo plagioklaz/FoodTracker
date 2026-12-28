@@ -502,7 +502,10 @@ fun FoodTrackerApp(vm: FoodViewModel = viewModel()) {
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> isAppResumed = true
+                Lifecycle.Event.ON_RESUME -> {
+                    vm.syncDateIfNewDay()
+                    isAppResumed = true
+                }
                 Lifecycle.Event.ON_PAUSE -> isAppResumed = false
                 else -> {}
             }

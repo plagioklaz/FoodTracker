@@ -1341,6 +1341,23 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private var lastKnownTodayKey: Int = Calendar.getInstance().let {
+        it.get(Calendar.YEAR) * 1000 + it.get(Calendar.DAY_OF_YEAR)
+    }
+
+    fun syncDateIfNewDay() {
+        val now = Calendar.getInstance()
+        val currentTodayKey = now.get(Calendar.YEAR) * 1000 + now.get(Calendar.DAY_OF_YEAR)
+        if (currentTodayKey != lastKnownTodayKey) {
+            val selected = Calendar.getInstance().apply { timeInMillis = _selectedDateMillis.value }
+            val selectedKey = selected.get(Calendar.YEAR) * 1000 + selected.get(Calendar.DAY_OF_YEAR)
+            if (selectedKey == lastKnownTodayKey) {
+                _selectedDateMillis.value = now.timeInMillis
+            }
+            lastKnownTodayKey = currentTodayKey
+        }
+    }
+
     fun shiftSelectedDate(deltaDays: Int) {
         val cal = Calendar.getInstance().apply {
             timeInMillis = _selectedDateMillis.value
