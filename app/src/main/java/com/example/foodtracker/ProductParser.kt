@@ -307,6 +307,7 @@ class ProductParser(private val context: Context) {
         listOf("морков") to RawProfile(fiber = 2.8f, salt = 0.08f, ca = 27f, fe = 0.7f, mg = 38f, k = 200f, p = 55f, vitC = 5f),
         listOf("свекл", "свёкл") to RawProfile(fiber = 2.5f, salt = 0.12f, ca = 37f, fe = 1.4f, mg = 22f, k = 288f, p = 43f, vitC = 10f),
         listOf("редька зелен", "зеленая редьк", "маргеланск", "редьк", "дайкон") to RawProfile(vitB3 = 0.4f, vitB9 = 28f, salt = 0.05f, ca = 35f, fe = 1.2f, mg = 22f, k = 350f, p = 26f, vitC = 29f, vitB1 = 0.03f, vitB2 = 0.03f, vitB6 = 0.06f, omega3 = 0.03f),
+        listOf("майонез") to RawProfile(salt = 1.5f, ca = 18f, fe = 0.4f, mg = 4f, k = 35f, p = 45f, vitE = 8.0f, vitA = 30f, omega6 = 30.0f),
         listOf("томат", "помидор") to RawProfile(vitB3 = 0.6f, vitB9 = 15f, fiber = 1.4f, salt = 0.01f, ca = 14f, fe = 0.9f, mg = 20f, k = 290f, p = 26f, vitC = 20f),
         listOf("огур") to RawProfile(fiber = 0.8f, salt = 0.01f, ca = 23f, fe = 0.6f, mg = 14f, k = 141f, p = 42f, vitC = 8f),
         listOf("перец", "паприк") to RawProfile(fiber = 1.7f, salt = 0.01f, ca = 12f, fe = 0.6f, mg = 12f, k = 190f, p = 24f, vitC = 120f, vitB6 = 0.25f),
@@ -385,7 +386,7 @@ class ProductParser(private val context: Context) {
         val normKey = key.replace('ё', 'е')
         val parts = normKey.trim().split(" ").filter { it.isNotBlank() }
         return if (parts.size <= 1) {
-            normText.contains(normKey)
+            (if (normKey == "соль") Regex("""(^|[^a-zа-яё])соль([^a-zа-яё]|$)""").containsMatchIn(normText) else normText.contains(normKey))
         } else {
             parts.all { normText.contains(it) }
         }
