@@ -633,12 +633,58 @@ class FoodViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshAllProductsNutrients(onProgress: (Int, Int) -> Unit, onComplete: (Int) -> Unit) {
         viewModelScope.launch {
-            val allProds = products.value.filter { it.usageCount >= 0 && !it.isPieces }
+            val allProds = products.value
+                .filter { it.usageCount >= 0 && !it.isPieces }
+                .sortedBy { if (it.getRecipeData().second.isNotEmpty()) 1 else 0 }
+                .toMutableList()
             val total = allProds.size
             var updatedCount = 0
 
             allProds.forEachIndexed { idx, prod ->
                 onProgress(idx + 1, total)
+                val (savedFinalW, recipeIngs) = prod.getRecipeData()
+                if (recipeIngs.isNotEmpty()) {
+                    val rawW = recipeIngs.sumOf { it.weightGrams.toDouble() }.toFloat()
+                    val finalW = savedFinalW?.takeIf { it > 0f } ?: rawW
+                    if (finalW > 0f) {
+                        var sumFiber = 0f
+                        val nutrGrams = linkedMapOf<String, Pair<Double, String>>()
+                        for (ing in recipeIngs) {
+                            val base = allProds.firstOrNull { it.id == ing.productId }
+                                ?: allProds.firstOrNull { it.name.equals(ing.productName, ignoreCase = true) }
+                            if (base != null && ing.weightGrams > 0f) {
+                                val r = ing.weightGrams / 100f
+                                val baseFiber = if (base.fiberPer100 > 0f) base.fiberPer100 else parser.calculateRecipeFiber(base.name)
+                                sumFiber += baseFiber * r
+                                val baseNutrs = base.getNutrientsList().ifEmpty { parser.calculateRecipeNutrients(base.name) }
+                                baseNutrs.forEach { n ->
+                                    val sym = normalizeNutrientSymbol(n.name)
+                                    val u = n.unit.trim().ifBlank { "мг" }
+                                    val gVal = (n.amountPer100 * r).toDouble() * unitToGramsFactor(u)
+                                    val prev = nutrGrams[sym]
+                                    if (prev == null) nutrGrams[sym] = gVal to u
+                                    else nutrGrams[sym] = (prev.first + gVal) to prev.second
+                                }
+                            }
+                        }
+                        val factor = 100f / finalW
+                        val rebuiltNutrients = nutrGrams.mapNotNull { (sym, pair) ->
+                            val (gTotal, unit) = pair
+                            val uFactor = unitToGramsFactor(unit)
+                            val per100 = if (uFactor > 0.0) ((gTotal / uFactor) * factor).toFloat() else 0f
+                            if (per100 >= 0.01f) NutrientItem(sym, (kotlin.math.round(per100 * 100f) / 100f), unit) else null
+                        }
+                        val rebuiltFiber = kotlin.math.round(sumFiber * factor * 10f) / 10f
+                        val updatedProd = prod.copy(
+                            fiberPer100 = rebuiltFiber,
+                            extraNutrients = Product.nutrientsToJson(rebuiltNutrients)
+                        )
+                        allProds[idx] = updatedProd
+                        dao.updateProduct(updatedProd)
+                        updatedCount++
+                    }
+                    return@forEachIndexed
+                }
                 val existingList = prod.getNutrientsList().toMutableList()
                 val existingNames = existingList.map { normalizeNutrientSymbol(it.name).lowercase() }.toMutableSet()
 

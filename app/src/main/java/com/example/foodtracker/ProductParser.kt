@@ -393,7 +393,12 @@ class ProductParser(private val context: Context) {
         val normKey = key.replace('ё', 'е')
         val parts = normKey.trim().split(" ").filter { it.isNotBlank() }
         return if (parts.size <= 1) {
-            (if (normKey == "соль") Regex("""(^|[^a-zа-яё])соль([^a-zа-яё]|$)""").containsMatchIn(normText) else normText.contains(normKey))
+            when (normKey) {
+                "соль" -> Regex("""(^|[^a-zа-яё])соль([^a-zа-яё]|$)""").containsMatchIn(normText)
+                "салат" -> normText.contains("салат") &&
+                    listOf("шуб", "оливье", "цезар", "мимоз", "крабов", "винегрет", "греческ", "столичн", "сельд", "селед").none { normText.contains(it) }
+                else -> normText.contains(normKey)
+            }
         } else {
             parts.all { normText.contains(it) }
         }

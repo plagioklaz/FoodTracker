@@ -2174,10 +2174,12 @@ fun ProductEditorDialog(
                 sumP += baseProd.proteinPer100 * r
                 sumF += baseProd.fatPer100 * r
                 sumC += baseProd.carbsPer100 * r
-                sumFiber += baseProd.fiberPer100 * r
+                val effectiveFiber = if (baseProd.fiberPer100 > 0f) baseProd.fiberPer100 else parser.calculateRecipeFiber(baseProd.name)
+                sumFiber += effectiveFiber * r
 
-                baseProd.getNutrientsList().forEach { n ->
-                    val sym = n.name.trim()
+                val effectiveNutrients = baseProd.getNutrientsList().ifEmpty { parser.calculateRecipeNutrients(baseProd.name) }
+                effectiveNutrients.forEach { n ->
+                    val sym = normalizeNutrientNameClient(n.name)
                     val u = n.unit.trim().ifBlank { "мг" }
                     val gVal = (n.amountPer100 * r).toDouble() * toGrams(u)
                     val prev = nutrGramsTotals[sym]
@@ -2859,6 +2861,10 @@ fun ProductEditorDialog(
                         if (name.isNotBlank() && !isSupplementPieces) {
                             TextButton(
                                 onClick = {
+                                    if (recipeItems.isNotEmpty()) {
+                                        recalculateFromRecipe()
+                                        return@TextButton
+                                    }
                                     val guessed = parser.calculateRecipeNutrients(name)
                                     val guessedFiber = parser.calculateRecipeFiber(name)
                                     if (guessedFiber > 0f) {
